@@ -58,7 +58,9 @@ def wait_for(label, seconds=20):
             return pos
         time.sleep(0.5)
     shot("missing")
-    raise SystemExit(f"'{label}' did not appear within {seconds} s")
+    on_screen = [n.get("text") or n.get("content-desc") for n in nodes() if n.get("text") or n.get("content-desc")]
+    print("network:", shell("dumpsys connectivity | grep -m3 -iE 'Active default network|NetworkAgentInfo'", check=False))
+    raise SystemExit(f"'{label}' did not appear within {seconds} s; on screen: {on_screen}")
 
 
 def tap(label):
