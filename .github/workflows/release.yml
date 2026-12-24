@@ -22,18 +22,21 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@v5
       - name: Build the signed APK
+        id: build
         env:
           KEYSTORE: ${{ secrets.FLARE_KEYSTORE_BASE64 }}
           FLARE_STORE_PASSWORD: ${{ secrets.FLARE_STORE_PASSWORD }}
           FLARE_KEY_ALIAS: ${{ secrets.FLARE_KEY_ALIAS }}
           FLARE_KEY_PASSWORD: ${{ secrets.FLARE_KEY_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE" ]; then echo "::error::The signing secrets are missing."; exit 1; fi
+          if [ -z "$KEYSTORE" ]; then echo "::warning::No signing secrets, so nothing is published from here."; exit 0; fi
           export FLARE_STORE_FILE="$RUNNER_TEMP/release.jks"
           printf %s "$KEYSTORE" | base64 -d > "$FLARE_STORE_FILE"
           ./gradlew testDebugUnitTest assembleRelease --no-configuration-cache
           rm "$FLARE_STORE_FILE"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
       - name: Verify and publish
+        if: steps.build.outputs.signed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
