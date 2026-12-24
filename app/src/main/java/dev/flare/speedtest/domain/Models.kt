@@ -9,22 +9,18 @@ enum class SpeedUnit(val factorFromMbps: Double) {
     MBYTE_PER_SECOND(1.0 / 8.0);
 
     fun fromMbps(mbps: Double): Double = mbps * factorFromMbps
+    fun toMbps(value: Double): Double = value / factorFromMbps
 }
-
-/** How much data a test may transfer. */
-enum class TestSize { SMALL, NORMAL, LARGE }
-
-enum class TestMode { QUICK, FULL }
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 data class AppSettings(
     val unit: SpeedUnit = SpeedUnit.MBIT_PER_SECOND,
-    val testSize: TestSize = TestSize.NORMAL,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    /** Off by default: Flare's own navy-and-flame palette is part of its look. */
+    /** Off by default: Flare's own palette is part of its look. */
     val dynamicColor: Boolean = false,
-    val defaultMode: TestMode = TestMode.QUICK,
+    /** Caps the data a test may use on mobile networks. */
+    val saveMobileData: Boolean = true,
     val keepScreenOn: Boolean = true,
     val saveHistory: Boolean = true,
     val haptics: Boolean = true,
@@ -51,6 +47,7 @@ data class Measurement(
     val jitterMs: Double,
     val downloadMbps: Double,
     val uploadMbps: Double,
+    /** Single transfers of the former "Full" test; only present in records saved by Flare 2.0 and older. */
     val samples: List<TransferSample> = emptyList(),
     /** Median ping while the download / upload was saturating the link (bufferbloat). */
     val downloadLoadedMs: Double? = null,
@@ -58,6 +55,9 @@ data class Measurement(
     /** Payload bytes moved in both directions. */
     val dataBytes: Long = 0,
     val info: ConnectionInfo? = null,
+    /** Speed over the course of each phase in Mbit/s, evenly spaced, for the result chart. */
+    val downloadSeries: List<Float> = emptyList(),
+    val uploadSeries: List<Float> = emptyList(),
 )
 
 data class TransferSample(
@@ -93,6 +93,9 @@ sealed interface SpeedTestError {
 
     data object Timeout : SpeedTestError
 
+    /** Cloudflare throttles clients that run many tests in a row. */
+    data object RateLimited : SpeedTestError
+
     /**
      * The server answered, but not the way the Cloudflare speed endpoints used to:
      * unexpected status code, wrong payload size, ... The endpoints are not an official, stable API.
@@ -108,8 +111,6 @@ class SpeedTestException(val error: SpeedTestError, cause: Throwable? = null) :
 /** Progress reported by a [SpeedTestEngine] while it runs. */
 sealed interface SpeedTestEvent {
     data class PhaseStarted(val phase: TestPhase) : SpeedTestEvent
-    data class StepStarted(val index: Int, val round: Int) : SpeedTestEvent
-    data class SampleCompleted(val sample: TransferSample, val completed: Int, val total: Int) : SpeedTestEvent
 
     /** One latency probe finished. [index] is 1-based. */
     data class LatencySample(val ms: Double, val index: Int, val total: Int) : SpeedTestEvent

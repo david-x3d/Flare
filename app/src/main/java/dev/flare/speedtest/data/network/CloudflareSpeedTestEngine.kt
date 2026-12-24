@@ -10,17 +10,17 @@ import dev.flare.speedtest.domain.SpeedTestException
 import dev.flare.speedtest.domain.Statistics
 import dev.flare.speedtest.domain.TestPhase
 import dev.flare.speedtest.domain.TestPlan
-import dev.flare.speedtest.domain.TransferSample
-import dev.flare.speedtest.domain.TransferStep
+import dev.flare.speedtest.domain.ThroughputRecorder
 import java.io.IOException
+import java.util.Collections
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.random.Random
-import kotlin.time.Duration.Companion.nanoseconds
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.coroutineScope
@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.ConnectionPool
@@ -46,15 +47,14 @@ import org.json.JSONObject
 /**
  * Speed test against the Cloudflare speed endpoints.
  *
- * - **Latency**: one warm-up request (opens the TLS connection), then `latencySamples` times
- *   `GET /__down?bytes=0`, timing the wait for the response headers. Ping is the median, jitter the
- *   standard deviation of those samples.
- * - **Download / upload**: rounds of N parallel HTTP/1.1 connections (really parallel TCP streams,
- *   not one multiplexed HTTP/2 connection) with growing payload sizes. A round's speed is the bytes
- *   moved divided by the time the round took; the result is the 90th percentile over all rounds
- *   that lasted long enough to be meaningful. Bigger steps are skipped when a slow link would make
- *   them take too long, and every phase has a hard time budget.
- * - **Live speed**: all connections feed one byte counter that a sampler turns into a smoothed reading.
+ * - **Latency**: one warm-up request (opens the TLS connection), then up to `latencySamples` times
+ *   `GET /__down?bytes=0`, timing the wait for the response headers minus the processing time the
+ *   server reports. Ping is the median, jitter the standard deviation of those samples.
+ * - **Download / upload**: N parallel HTTP/1.1 connections (really parallel TCP streams, not one
+ *   multiplexed HTTP/2 connection) stream without pauses into one byte counter. A phase ends when
+ *   the speed is stable, or at the time or data limit of the [TestPlan]. [ThroughputRecorder] turns
+ *   the counter into the result.
+ * - **Latency under load**: pings on a connection of their own while a phase saturates the link.
  */
 class CloudflareSpeedTestEngine(
     private val client: OkHttpClient = createHttpClient(),
@@ -62,6 +62,9 @@ class CloudflareSpeedTestEngine(
 ) : SpeedTestEngine {
 
     private val base: HttpUrl = baseUrl.toHttpUrl()
+
+    /** Own pool, so pings under load reuse the warm connection of the latency phase. */
+    private val pingClient: OkHttpClient = client.newBuilder().connectionPool(ConnectionPool(1, 1, TimeUnit.MINUTES)).build()
 
     override fun run(plan: TestPlan): Flow<SpeedTestEvent> = channelFlow {
         try {
@@ -75,90 +78,29 @@ class CloudflareSpeedTestEngine(
             val latency = measureLatency(plan)
             send(SpeedTestEvent.LatencyResult(latency.pingMs, latency.jitterMs))
 
+            val download = transferPhase(TestPhase.DOWNLOAD, plan, plan.downloadConnections, plan.maxDownloadBytes) { counter ->
+                downloadOne(plan.downloadChunkBytes, counter)
+            }
             val payload = Random.nextBytes(UPLOAD_PAYLOAD_BYTES)
-            if (plan.detailedSteps.isNotEmpty()) {
-                val measurement = runDetailed(plan, latency, payload)
-                infoJob.join()
-                send(SpeedTestEvent.Finished(measurement.copy(info = info)))
-                return@channelFlow
-            }
-            val download = runTransferPhase(TestPhase.DOWNLOAD, plan.downloadSteps, plan.downloadConnections, plan) { bytes, connections, counter ->
-                downloadRound(bytes, connections, counter)
-            }
-            val upload = runTransferPhase(TestPhase.UPLOAD, plan.uploadSteps, plan.uploadConnections, plan) { bytes, connections, counter ->
-                uploadRound(bytes, connections, counter, payload)
+            val upload = transferPhase(TestPhase.UPLOAD, plan, plan.uploadConnections, plan.maxUploadBytes) { counter ->
+                uploadOne(plan.uploadChunkBytes, counter, payload)
             }
             infoJob.join()
-            send(SpeedTestEvent.Finished(Measurement(
-                pingMs = latency.pingMs, jitterMs = latency.jitterMs,
-                downloadMbps = download.mbps, uploadMbps = upload.mbps,
-                downloadLoadedMs = download.loadedMs, uploadLoadedMs = upload.loadedMs,
-                dataBytes = download.bytes + upload.bytes, info = info,
-            )))
+            send(
+                SpeedTestEvent.Finished(
+                    Measurement(
+                        pingMs = latency.pingMs, jitterMs = latency.jitterMs,
+                        downloadMbps = download.mbps, uploadMbps = upload.mbps,
+                        downloadLoadedMs = download.loadedMs, uploadLoadedMs = upload.loadedMs,
+                        dataBytes = download.bytes + upload.bytes, info = info,
+                        downloadSeries = download.series, uploadSeries = upload.series,
+                    ),
+                ),
+            )
         } catch (t: Throwable) {
             throw t.toSpeedTestException(base.host)
         }
     }.flowOn(Dispatchers.IO)
-
-    private suspend fun ProducerScope<SpeedTestEvent>.runDetailed(plan: TestPlan, latency: Latency, payload: ByteArray): Measurement = coroutineScope {
-        val samples = mutableListOf<TransferSample>()
-        var dataBytes = 0L
-        val total = plan.detailedSteps.sumOf { it.rounds }
-        val deadline = System.nanoTime() + plan.phaseBudgetMillis * NANOS_PER_MILLI
-        plan.detailedSteps.forEachIndexed { index, step ->
-            send(SpeedTestEvent.PhaseStarted(step.phase))
-            repeat(step.rounds) { round ->
-                send(SpeedTestEvent.StepStarted(index, round + 1))
-                val started = System.currentTimeMillis()
-                val counter = AtomicLong()
-                val loaded = java.util.Collections.synchronizedList(mutableListOf<Double>())
-                val probes = launch {
-                    while (isActive) {
-                        try {
-                            val ms = probeLatency()
-                            loaded += ms
-                            trySend(SpeedTestEvent.LoadedLatency(step.phase, ms))
-                        } catch (_: IOException) { }
-                        delay(LOADED_PROBE_INTERVAL_MILLIS)
-                    }
-                }
-                val sampler = launch {
-                    val meter = LiveSpeedMeter()
-                    while (isActive) {
-                        delay(SAMPLE_INTERVAL_MILLIS)
-                        trySend(SpeedTestEvent.Throughput(step.phase, meter.update(System.nanoTime(), counter.get()), samples.size.toFloat() / total))
-                    }
-                }
-                val remainingMs = ((deadline - System.nanoTime()) / NANOS_PER_MILLI).coerceAtLeast(0)
-                val sample = try {
-                    if (remainingMs == 0L) null else withTimeoutOrNull(minOf(remainingMs, 20_000L)) {
-                        detailedTransfer(index, round + 1, step.phase, step.bytes, started, counter, payload)
-                    }
-                } catch (_: IOException) {
-                    TransferSample(index, round + 1, step.phase, step.bytes, started, status = "failed")
-                } finally {
-                    probes.cancelAndJoin()
-                    sampler.cancelAndJoin()
-                    dataBytes += counter.get()
-                }
-                val result = (sample ?: TransferSample(index, round + 1, step.phase, step.bytes, started,
-                    status = if (remainingMs == 0L) "skipped" else "timeout")).copy(loadedLatencies = loaded.toList())
-                samples += result
-                send(SpeedTestEvent.SampleCompleted(result, samples.size, total))
-                val rates = samples.filter { it.phase == step.phase }.mapNotNull { it.mbps }
-                if (rates.isNotEmpty()) send(SpeedTestEvent.PhaseResult(step.phase, Statistics.robustThroughput(rates)))
-            }
-        }
-        fun speed(phase: TestPhase): Double {
-            val rates = samples.filter { it.phase == phase }.mapNotNull { it.mbps }
-            if (rates.isEmpty()) throw SpeedTestException(SpeedTestError.Timeout)
-            return Statistics.robustThroughput(rates)
-        }
-        fun loaded(phase: TestPhase): Double? = samples.filter { it.phase == phase }.flatMap { it.loadedLatencies }
-            .takeIf { it.isNotEmpty() }?.let(Statistics::median)
-        Measurement(latency.pingMs, latency.jitterMs, speed(TestPhase.DOWNLOAD), speed(TestPhase.UPLOAD), samples,
-            downloadLoadedMs = loaded(TestPhase.DOWNLOAD), uploadLoadedMs = loaded(TestPhase.UPLOAD), dataBytes = dataBytes)
-    }
 
     // ---------------------------------------------------------------- connection info
 
@@ -197,33 +139,6 @@ class CloudflareSpeedTestEngine(
         return info.takeIf { it.isp != null || it.serverCode != null }
     }
 
-    private suspend fun detailedTransfer(index: Int, round: Int, phase: TestPhase, bytes: Long, timestamp: Long, counter: AtomicLong, payload: ByteArray): TransferSample {
-        val body = if (phase == TestPhase.UPLOAD) RandomBody(bytes, payload, counter) else null
-        val req = if (body == null) request(downloadUrl(bytes)) else Request.Builder().url(uploadUrl()).header("User-Agent", USER_AGENT).post(body).build()
-        return client.executeCancellable(req) { response, startNanos ->
-            val headersNanos = System.nanoTime()
-            checkSuccess(response)
-            val source = response.body.source()
-            val buffer = ByteArray(READ_BUFFER_BYTES)
-            var responseBytes = 0L
-            while (true) {
-                val read = source.read(buffer)
-                if (read == -1) break
-                responseBytes += read
-                if (body == null) counter.addAndGet(read.toLong())
-            }
-            val endNanos = System.nanoTime()
-            if (body == null && responseBytes != bytes) throw SpeedTestException(SpeedTestError.EndpointChanged(req.url.toString(), response.code, "expected $bytes bytes, received $responseBytes"))
-            val durationMs = (endNanos - startNanos) / 1e6
-            val headerMs = (headersNanos - startNanos) / 1e6
-            val serverMs = Regex("(?:^|[, ])cfRequestDuration;dur=([0-9.]+)").find(response.header("server-timing").orEmpty())?.groupValues?.get(1)?.toDoubleOrNull()
-            TransferSample(index, round, phase, bytes, timestamp,
-                mbps = Statistics.megabitsPerSecondNanos(bytes, endNanos - startNanos),
-                durationMs = durationMs, latencyMs = if (body == null) headerMs else null,
-                serverTimeMs = serverMs, responseBytes = responseBytes)
-        }
-    }
-
     // ---------------------------------------------------------------- latency
 
     private class Latency(val pingMs: Double, val jitterMs: Double)
@@ -231,60 +146,65 @@ class CloudflareSpeedTestEngine(
     private suspend fun ProducerScope<SpeedTestEvent>.measureLatency(plan: TestPlan): Latency {
         retrying { probeLatency() } // warm-up: pays for DNS + TCP + TLS so the samples reflect the round trip only
         val samples = ArrayList<Double>(plan.latencySamples)
-        for (i in 1..plan.latencySamples) {
+        val deadline = System.nanoTime() + plan.latencyBudgetMillis * NANOS_PER_MILLI
+        while (samples.size < plan.latencySamples) {
+            if (samples.size >= TestPlan.MIN_LATENCY_SAMPLES && System.nanoTime() >= deadline) break
             val ms = retrying { probeLatency() }
             samples += ms
-            send(SpeedTestEvent.LatencySample(ms, i, plan.latencySamples))
+            send(SpeedTestEvent.LatencySample(ms, samples.size, plan.latencySamples))
         }
         return Latency(Statistics.median(samples), Statistics.standardDeviation(samples))
     }
 
     /** Milliseconds until the response headers of a zero-byte download arrive. */
     private suspend fun probeLatency(): Double =
-        client.executeCancellable(request(downloadUrl(0)), callTimeoutMillis = LATENCY_TIMEOUT_MILLIS) { response, startNanos ->
-            val elapsedNanos = System.nanoTime() - startNanos
+        pingClient.executeCancellable(request(downloadUrl(0)), callTimeoutMillis = LATENCY_TIMEOUT_MILLIS) { response, startNanos ->
+            val elapsedMs = (System.nanoTime() - startNanos) / 1e6
             checkSuccess(response)
-            elapsedNanos / 1e6
+            networkMillis(elapsedMs, response.header("server-timing"))
         }
 
     // ---------------------------------------------------------------- transfers
 
-    private class Transfer(val bytes: Long, val startNanos: Long, val endNanos: Long)
+    private class PhaseOutcome(val mbps: Double, val loadedMs: Double?, val bytes: Long, val series: List<Float>)
 
-    private class RoundOutcome(val bytes: Long, val nanos: Long)
-
-    private class PhaseOutcome(val mbps: Double, val loadedMs: Double?, val bytes: Long)
-
-    private fun interface RoundRunner {
-        suspend fun run(bytes: Long, connections: Int, counter: AtomicLong): RoundOutcome
-    }
-
-    private suspend fun ProducerScope<SpeedTestEvent>.runTransferPhase(
+    /**
+     * Runs [transfer] in a loop on every connection until the phase is over. A dropped connection
+     * (common on mobile links) is replaced; the phase only fails when transfers keep failing.
+     */
+    private suspend fun ProducerScope<SpeedTestEvent>.transferPhase(
         phase: TestPhase,
-        steps: List<TransferStep>,
-        connections: Int,
         plan: TestPlan,
-        runner: RoundRunner,
+        connections: Int,
+        maxBytes: Long,
+        transfer: suspend (AtomicLong) -> Unit,
     ): PhaseOutcome = coroutineScope {
         send(SpeedTestEvent.PhaseStarted(phase))
         val counter = AtomicLong()
-        val totalRounds = steps.sumOf { it.rounds }.coerceAtLeast(1)
-        var completedRounds = 0
-        var progress = 0f
-        val startNanos = System.nanoTime()
-        val deadlineNanos = startNanos + plan.phaseBudgetMillis * NANOS_PER_MILLI
+        val failures = AtomicInteger()
+        val lastFailure = AtomicReference<Throwable>()
+        val throttled = AtomicBoolean()
 
-        val sampler = launch {
-            val meter = LiveSpeedMeter()
-            while (isActive) {
-                delay(SAMPLE_INTERVAL_MILLIS)
-                val mbps = meter.update(System.nanoTime(), counter.get())
-                // Live values are lossy by design: drop one rather than stall the transfers.
-                trySend(SpeedTestEvent.Throughput(phase, mbps, progress))
+        val workers = List(connections) {
+            launch {
+                while (isActive && !throttled.get()) {
+                    try {
+                        transfer(counter)
+                    } catch (e: SpeedTestException) {
+                        // Being throttled halfway is fine, there is already something to report.
+                        if (e.error != SpeedTestError.RateLimited || counter.get() == 0L) throw e
+                        throttled.set(true)
+                    } catch (e: IOException) {
+                        lastFailure.set(e)
+                        if (failures.incrementAndGet() > MAX_FAILED_TRANSFERS) return@launch
+                        client.connectionPool.evictAll()
+                        delay(RETRY_DELAY_MILLIS)
+                    }
+                }
             }
         }
         // Pings while the link is saturated reveal bufferbloat.
-        val loaded = java.util.Collections.synchronizedList(mutableListOf<Double>())
+        val loaded = Collections.synchronizedList(mutableListOf<Double>())
         val probes = launch {
             delay(LOADED_PROBE_START_DELAY_MILLIS)
             while (isActive) {
@@ -292,125 +212,86 @@ class CloudflareSpeedTestEngine(
                     val ms = probeLatency()
                     loaded += ms
                     trySend(SpeedTestEvent.LoadedLatency(phase, ms))
-                } catch (_: IOException) { }
+                } catch (_: IOException) {
+                } catch (_: SpeedTestException) {
+                    // Pings under load are a bonus; an odd answer must not end the test.
+                }
                 delay(LOADED_PROBE_INTERVAL_MILLIS)
             }
         }
 
-        val roundMbps = ArrayList<Double>()
-        val validMbps = ArrayList<Double>()
-        var failedRounds = 0
-        var lastFailure: IOException? = null
+        val recorder = ThroughputRecorder(plan.warmUpMillis * NANOS_PER_MILLI)
+        val meter = LiveSpeedMeter()
+        val series = ArrayList<Float>()
+        val maxNanos = plan.maxPhaseMillis * NANOS_PER_MILLI
+        val waitingSince = System.nanoTime()
+        var lastEmpty = waitingSince
         try {
-            var previousBytes = 0L
-            var previousNanos = 0L
-            steps@ for (step in steps) {
-                if (previousNanos > 0 && previousBytes > 0) {
-                    // Extrapolate from the last round; a slow link must not start a 25 MB step.
-                    val estimatedNanos = (previousNanos.toDouble() / previousBytes) * step.bytes
-                    if (estimatedNanos > plan.maxRoundMillis * NANOS_PER_MILLI) break@steps
+            while (true) {
+                delay(SAMPLE_INTERVAL_MILLIS)
+                val now = System.nanoTime()
+                val bytes = counter.get()
+                if (bytes == 0L) {
+                    // The clock starts with the first byte, connecting is not part of the measurement.
+                    if (workers.all { it.isCompleted } || now - waitingSince > maxNanos) break
+                    lastEmpty = now
+                    continue
                 }
-                for (round in 1..step.rounds) {
-                    val remaining = deadlineNanos - System.nanoTime()
-                    if (remaining <= 0) break@steps
-                    val outcome = try {
-                        withTimeoutOrNull(remaining.nanoseconds) {
-                            runner.run(step.bytes, connections, counter)
-                        } ?: break@steps // budget ran out mid-round; keep what we have
-                    } catch (e: IOException) {
-                        // Mobile links drop or corrupt single TLS streams (e.g. BAD_RECORD_MAC).
-                        // Skip the round on fresh connections instead of failing the whole test.
-                        if (++failedRounds > MAX_FAILED_ROUNDS) throw e
-                        lastFailure = e
-                        client.connectionPool.evictAll()
-                        continue
-                    }
+                if (recorder.elapsedNanos == 0L) recorder.update(lastEmpty, 0)
+                recorder.update(now, bytes)
+                val live = meter.update(now, bytes)
+                series += live.toFloat()
+                val elapsed = recorder.elapsedNanos
+                val progress = maxOf(elapsed.toFloat() / maxNanos, bytes.toFloat() / maxBytes).coerceIn(0f, 1f)
+                // Live values are lossy by design: drop one rather than stall the transfers.
+                trySend(SpeedTestEvent.Throughput(phase, live, progress))
 
-                    completedRounds++
-                    progress = (completedRounds.toFloat() / totalRounds).coerceIn(progress, 1f)
-                    previousBytes = step.bytes
-                    previousNanos = outcome.nanos
-                    if (outcome.nanos > 0 && outcome.bytes > 0) {
-                        val mbps = Statistics.megabitsPerSecondNanos(outcome.bytes, outcome.nanos)
-                        roundMbps += mbps
-                        if (outcome.nanos >= plan.minRoundMillis * NANOS_PER_MILLI) validMbps += mbps
-                    }
-                }
+                val stable = elapsed >= plan.minPhaseMillis * NANOS_PER_MILLI && recorder.isStable()
+                if (stable || elapsed >= maxNanos || bytes >= maxBytes || workers.all { it.isCompleted }) break
             }
         } finally {
             probes.cancelAndJoin()
-            sampler.cancelAndJoin()
+            workers.forEach { it.cancel() }
+            workers.joinAll()
         }
 
-        // Every round broke: that is a network problem, not a measurement.
-        if (roundMbps.isEmpty() && lastFailure != null) throw lastFailure
-
-        val result = when {
-            validMbps.isNotEmpty() -> Statistics.robustThroughput(validMbps)
-            roundMbps.isNotEmpty() -> roundMbps.max()
-            // Not a single round finished inside the budget: average over the whole phase.
-            else -> Statistics.megabitsPerSecondNanos(counter.get(), System.nanoTime() - startNanos)
+        // A connection that keeps breaking or was throttled right away has no speed worth reporting.
+        if (failures.get() > MAX_FAILED_TRANSFERS) lastFailure.get()?.let { throw it }
+        if (throttled.get() && recorder.elapsedNanos < plan.warmUpMillis * NANOS_PER_MILLI) {
+            throw SpeedTestException(SpeedTestError.RateLimited)
         }
+        val result = recorder.resultMbps()
+        if (result <= 0.0) throw lastFailure.get() ?: SpeedTestException(SpeedTestError.Timeout)
         send(SpeedTestEvent.Throughput(phase, result, 1f))
         send(SpeedTestEvent.PhaseResult(phase, result))
-        PhaseOutcome(result, loaded.toList().takeIf { it.isNotEmpty() }?.let(Statistics::median), counter.get())
+        PhaseOutcome(result, loaded.toList().takeIf { it.isNotEmpty() }?.let(Statistics::median), counter.get(), series.thinned())
     }
 
-    private fun combine(transfers: List<Transfer>): RoundOutcome = RoundOutcome(
-        bytes = transfers.sumOf { it.bytes },
-        nanos = transfers.maxOf { it.endNanos } - transfers.minOf { it.startNanos },
-    )
-
-    private suspend fun downloadRound(bytes: Long, connections: Int, counter: AtomicLong): RoundOutcome =
-        coroutineScope {
-            combine((1..connections).map { async { downloadOne(bytes, counter) } }.awaitAll())
-        }
-
-    /** Streams one payload; timing starts at the first byte so latency does not pollute the rate. */
-    private suspend fun downloadOne(bytes: Long, counter: AtomicLong): Transfer {
+    private suspend fun downloadOne(bytes: Long, counter: AtomicLong) {
         val url = downloadUrl(bytes)
-        return client.executeCancellable(request(url)) { response, _ ->
+        client.executeCancellable(request(url)) { response, _ ->
             checkSuccess(response)
             val source = response.body.source()
-            val buffer = ByteArray(READ_BUFFER_BYTES)
+            val buffer = ByteArray(BUFFER_BYTES)
             var total = 0L
-            var firstChunk = 0L
-            var startNanos = 0L
             while (true) {
                 val read = source.read(buffer)
                 if (read == -1) break
-                if (total == 0L) {
-                    startNanos = System.nanoTime()
-                    firstChunk = read.toLong()
-                }
                 total += read
                 counter.addAndGet(read.toLong())
             }
-            val endNanos = System.nanoTime()
             if (total != bytes) {
                 throw SpeedTestException(
                     SpeedTestError.EndpointChanged(url.toString(), response.code, "expected $bytes bytes, received $total"),
                 )
             }
-            // The first chunk arrived before the clock started, so it is not part of the timed window.
-            Transfer(total - firstChunk, startNanos, endNanos)
         }
     }
 
-    private suspend fun uploadRound(bytes: Long, connections: Int, counter: AtomicLong, payload: ByteArray): RoundOutcome =
-        coroutineScope {
-            combine((1..connections).map { async { uploadOne(bytes, counter, payload) } }.awaitAll())
-        }
-
-    /** Posts [bytes] of random data; done when the server has acknowledged the whole body. */
-    private suspend fun uploadOne(bytes: Long, counter: AtomicLong, payload: ByteArray): Transfer {
-        val body = RandomBody(bytes, payload, counter)
-        val request = Request.Builder().url(uploadUrl()).header("User-Agent", USER_AGENT).post(body).build()
-        return client.executeCancellable(request) { response, _ ->
-            val endNanos = System.nanoTime()
-            checkSuccess(response)
-            Transfer(bytes, body.startNanos, endNanos)
-        }
+    /** Posts [bytes] of random data and waits until the server has acknowledged the whole body. */
+    private suspend fun uploadOne(bytes: Long, counter: AtomicLong, payload: ByteArray) {
+        val request = Request.Builder().url(uploadUrl()).header("User-Agent", USER_AGENT).post(RandomBody(bytes, payload, counter)).build()
+        client.executeCancellable(request) { response, _ -> checkSuccess(response) }
     }
 
     /** Writes pre-generated random bytes (incompressible, cheap to produce) and counts what it sends. */
@@ -419,20 +300,15 @@ class CloudflareSpeedTestEngine(
         private val payload: ByteArray,
         private val counter: AtomicLong,
     ) : RequestBody() {
-        @Volatile
-        var startNanos = 0L
-            private set
-
         override fun contentType() = "text/plain".toMediaType()
         override fun contentLength() = size
         override fun isOneShot() = true
 
         override fun writeTo(sink: BufferedSink) {
-            startNanos = System.nanoTime()
             var remaining = size
             var offset = Random.nextInt(payload.size)
             while (remaining > 0) {
-                val chunk = minOf(remaining, (payload.size - offset).toLong(), WRITE_CHUNK_BYTES.toLong()).toInt()
+                val chunk = minOf(remaining, (payload.size - offset).toLong(), UPLOAD_WRITE_BYTES.toLong()).toInt()
                 sink.write(payload, offset, chunk)
                 counter.addAndGet(chunk.toLong())
                 remaining -= chunk
@@ -449,7 +325,7 @@ class CloudflareSpeedTestEngine(
             try {
                 return block()
             } catch (_: IOException) {
-                client.connectionPool.evictAll()
+                pingClient.connectionPool.evictAll()
             }
         }
         return block()
@@ -470,6 +346,7 @@ class CloudflareSpeedTestEngine(
         .build()
 
     private fun checkSuccess(response: Response) {
+        if (response.code == HTTP_TOO_MANY_REQUESTS) throw SpeedTestException(SpeedTestError.RateLimited)
         if (!response.isSuccessful) {
             throw SpeedTestException(SpeedTestError.EndpointChanged(response.request.url.toString(), response.code, null))
         }
@@ -480,14 +357,31 @@ class CloudflareSpeedTestEngine(
         private const val LATENCY_TIMEOUT_MILLIS = 5_000L
         private const val SAMPLE_INTERVAL_MILLIS = 100L
         private const val NANOS_PER_MILLI = 1_000_000L
-        private const val READ_BUFFER_BYTES = 64 * 1024
-        private const val WRITE_CHUNK_BYTES = 64 * 1024
+        private const val HTTP_TOO_MANY_REQUESTS = 429
+        private const val BUFFER_BYTES = 64 * 1024
+        /** Small enough that even a slow uplink moves the live reading smoothly. */
+        private const val UPLOAD_WRITE_BYTES = 16 * 1024
         private const val UPLOAD_PAYLOAD_BYTES = 1024 * 1024
         private const val MAX_RETRIES = 2
-        private const val MAX_FAILED_ROUNDS = 3
+        private const val MAX_FAILED_TRANSFERS = 8
+        private const val RETRY_DELAY_MILLIS = 150L
+        private const val MAX_SERIES_POINTS = 60
         private const val INFO_TIMEOUT_MILLIS = 4_000L
         private const val LOADED_PROBE_INTERVAL_MILLIS = 250L
         private const val LOADED_PROBE_START_DELAY_MILLIS = 300L
+
+        private val ServerDuration = Regex("(?:^|[, ])cfRequestDuration;dur=([0-9.]+)")
+
+        /** Takes the processing time the server reports out of a measured wait. */
+        internal fun networkMillis(elapsedMs: Double, serverTiming: String?): Double {
+            val serverMs = serverTiming?.let { ServerDuration.find(it) }?.groupValues?.get(1)?.toDoubleOrNull() ?: return elapsedMs
+            return if (serverMs in 0.0..<elapsedMs) elapsedMs - serverMs else elapsedMs
+        }
+
+        /** Evenly picks at most [MAX_SERIES_POINTS] readings. */
+        internal fun List<Float>.thinned(): List<Float> =
+            if (size <= MAX_SERIES_POINTS) this
+            else List(MAX_SERIES_POINTS) { this[it * (size - 1) / (MAX_SERIES_POINTS - 1)] }
 
         /** HTTP/1.1 on purpose: every request gets its own TCP connection, like a classic speed test. */
         fun createHttpClient(): OkHttpClient = OkHttpClient.Builder()

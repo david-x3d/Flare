@@ -7,12 +7,12 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import dev.flare.speedtest.domain.AppSettings
 import dev.flare.speedtest.ui.navigation.FlareAppRoot
 import dev.flare.speedtest.ui.theme.FlareTheme
 import java.io.File
@@ -42,7 +42,7 @@ class AppShellSmokeTest {
     private fun show(size: DpSize) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            FlareTheme(dynamicColor = false) { FlareAppRoot(WindowSizeClass.calculateFromSize(size)) }
+            FlareTheme(dynamicColor = false) { FlareAppRoot(AppSettings(), WindowSizeClass.calculateFromSize(size)) }
         }
         compose.mainClock.advanceTimeBy(1_500)
     }
@@ -50,16 +50,16 @@ class AppShellSmokeTest {
     @Test
     fun phoneNavigatesThroughAllTabs() {
         show(DpSize(411.dp, 891.dp))
-        compose.onNodeWithText("Start · Full").assertIsDisplayed()
+        compose.onNodeWithText("Start").assertIsDisplayed()
         capture("shell_phone_test")
 
-        compose.onNodeWithContentDescription("History").performClick()
+        compose.onNodeWithText("History").performClick()
         compose.mainClock.advanceTimeBy(1_500)
         compose.onNodeWithText("No tests yet").assertIsDisplayed()
 
-        compose.onNodeWithContentDescription("Settings").performClick()
+        compose.onNodeWithText("Settings").performClick()
         compose.mainClock.advanceTimeBy(1_500)
-        compose.onNodeWithText("Unit").assertIsDisplayed()
+        compose.onNodeWithText("Speed unit").assertIsDisplayed()
         capture("shell_phone_settings")
     }
 

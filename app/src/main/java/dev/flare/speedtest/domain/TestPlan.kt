@@ -1,106 +1,69 @@
 package dev.flare.speedtest.domain
 
-/** [rounds] rounds of [bytes]-sized transfers; every round runs on all parallel connections. */
-data class TransferStep(val bytes: Long, val rounds: Int)
-
-data class DetailedStep(val phase: TestPhase, val bytes: Long, val rounds: Int)
-
-/** Describes how a test run is carried out. Pure data so tests can run tiny plans. */
+/**
+ * How a test run is carried out. There is exactly one kind of test: it adapts to the link by itself
+ * instead of asking the user to pick a size. Pure data, so tests can run tiny plans.
+ *
+ * Each transfer phase streams over parallel connections until the reading is stable, the time is up
+ * or the data limit is reached, whichever comes first.
+ */
 data class TestPlan(
     val latencySamples: Int,
-    val downloadSteps: List<TransferStep>,
-    val uploadSteps: List<TransferStep>,
+    /** Latency sampling stops early on very slow links, but never below [MIN_LATENCY_SAMPLES]. */
+    val latencyBudgetMillis: Long,
     val downloadConnections: Int,
     val uploadConnections: Int,
-    /** Hard time limit per transfer phase; a slow link never blocks the app for longer. */
-    val phaseBudgetMillis: Long,
-    /** A step is skipped when its extrapolated round time exceeds this. */
-    val maxRoundMillis: Long = 5_000L,
-    /** Rounds shorter than this are dominated by latency and are ignored for the result. */
-    val minRoundMillis: Long = 10L,
-    val detailedSteps: List<DetailedStep> = emptyList(),
+    /** Payload of a single request; connections keep requesting until the phase ends. */
+    val downloadChunkBytes: Long,
+    val uploadChunkBytes: Long,
+    /** TCP needs a moment to reach full speed; readings from this period do not count. */
+    val warmUpMillis: Long,
+    /** A stable reading may end a phase after this long. */
+    val minPhaseMillis: Long,
+    /** Hard time limit per phase. */
+    val maxPhaseMillis: Long,
+    /** A phase ends once this many payload bytes have moved. */
+    val maxDownloadBytes: Long,
+    val maxUploadBytes: Long,
 ) {
+    /** Upper bound of payload bytes in both directions, for the data-use hint. */
+    val maxBytes: Long get() = maxDownloadBytes + maxUploadBytes
+
+    /** Rounded-up worst case, for the duration hint. */
+    val maxSeconds: Int get() = ((2 * maxPhaseMillis + latencyBudgetMillis) / 1_000).toInt()
+
     companion object {
-        private const val KB = 1_000L
+        const val MIN_LATENCY_SAMPLES = 5
         private const val MB = 1_000_000L
 
-        fun forMode(mode: TestMode, size: TestSize): TestPlan =
-            if (mode == TestMode.FULL) full() else TestPlan(
-                latencySamples = 5,
-                downloadSteps = listOf(TransferStep(100 * KB, 1), TransferStep(MB, 2), TransferStep(10 * MB, 1)),
-                uploadSteps = listOf(TransferStep(100 * KB, 1), TransferStep(MB, 2), TransferStep(10 * MB, 1)),
-                downloadConnections = 2, uploadConnections = 2, phaseBudgetMillis = 4_000L,
-            ).let { quick -> when (size) {
-                TestSize.SMALL -> quick.copy(
-                    downloadSteps = listOf(TransferStep(100 * KB, 1), TransferStep(MB, 1)),
-                    uploadSteps = listOf(TransferStep(100 * KB, 1), TransferStep(MB, 1)),
-                    downloadConnections = 1, uploadConnections = 1, phaseBudgetMillis = 3_000L,
-                )
-                TestSize.NORMAL -> quick
-                TestSize.LARGE -> quick.copy(downloadConnections = 3, uploadConnections = 3, phaseBudgetMillis = 6_000L)
-            } }
-
-        /** Exact ordered groups and repetition counts in the supplied Cloudflare CSV. */
-        fun full(): TestPlan = forSize(TestSize.LARGE).copy(
-            downloadConnections = 1, uploadConnections = 1, phaseBudgetMillis = 180_000L,
-            detailedSteps = listOf(
-                DetailedStep(TestPhase.DOWNLOAD, 100 * KB, 10),
-                DetailedStep(TestPhase.DOWNLOAD, MB, 8),
-                DetailedStep(TestPhase.UPLOAD, 100 * KB, 8),
-                DetailedStep(TestPhase.UPLOAD, MB, 6),
-                DetailedStep(TestPhase.DOWNLOAD, 10 * MB, 6),
-                DetailedStep(TestPhase.UPLOAD, 10 * MB, 4),
-                DetailedStep(TestPhase.DOWNLOAD, 25 * MB, 4),
-                // Cloudflare answers 403 for bytes >= 100_000_000.
-                DetailedStep(TestPhase.DOWNLOAD, 100 * MB - 1, 3),
-            ),
+        val Standard = TestPlan(
+            latencySamples = 20,
+            latencyBudgetMillis = 3_000,
+            downloadConnections = 6,
+            uploadConnections = 4,
+            downloadChunkBytes = 25 * MB,
+            uploadChunkBytes = 25 * MB,
+            warmUpMillis = 1_500,
+            minPhaseMillis = 5_000,
+            maxPhaseMillis = 10_000,
+            maxDownloadBytes = 400 * MB,
+            maxUploadBytes = 200 * MB,
         )
 
-        fun forSize(size: TestSize): TestPlan = when (size) {
-            TestSize.SMALL -> TestPlan(
-                latencySamples = 10,
-                downloadSteps = listOf(TransferStep(100 * KB, 2), TransferStep(1 * MB, 3), TransferStep(10 * MB, 2)),
-                uploadSteps = listOf(TransferStep(100 * KB, 2), TransferStep(1 * MB, 3), TransferStep(10 * MB, 2)),
-                downloadConnections = 3,
-                uploadConnections = 3,
-                phaseBudgetMillis = 8_000L,
-            )
+        /** Same measurement with a tight data limit, used on mobile networks. */
+        val DataSaver = Standard.copy(
+            downloadConnections = 4,
+            uploadConnections = 3,
+            downloadChunkBytes = 10 * MB,
+            uploadChunkBytes = 10 * MB,
+            warmUpMillis = 1_000,
+            minPhaseMillis = 3_000,
+            maxPhaseMillis = 6_000,
+            maxDownloadBytes = 50 * MB,
+            maxUploadBytes = 25 * MB,
+        )
 
-            TestSize.NORMAL -> TestPlan(
-                latencySamples = 10,
-                downloadSteps = listOf(
-                    TransferStep(100 * KB, 2), TransferStep(1 * MB, 3),
-                    TransferStep(10 * MB, 3), TransferStep(25 * MB, 2),
-                ),
-                uploadSteps = listOf(
-                    TransferStep(100 * KB, 2), TransferStep(1 * MB, 3),
-                    TransferStep(10 * MB, 3), TransferStep(25 * MB, 2),
-                ),
-                downloadConnections = 4,
-                uploadConnections = 3,
-                phaseBudgetMillis = 12_000L,
-            )
-
-            TestSize.LARGE -> TestPlan(
-                latencySamples = 10,
-                downloadSteps = listOf(
-                    TransferStep(100 * KB, 2), TransferStep(1 * MB, 3),
-                    TransferStep(10 * MB, 4), TransferStep(25 * MB, 8),
-                ),
-                uploadSteps = listOf(
-                    TransferStep(100 * KB, 2), TransferStep(1 * MB, 3),
-                    TransferStep(10 * MB, 4), TransferStep(25 * MB, 6),
-                ),
-                downloadConnections = 4,
-                uploadConnections = 4,
-                phaseBudgetMillis = 25_000L,
-            )
-        }
+        fun forNetwork(network: NetworkType, saveMobileData: Boolean): TestPlan =
+            if (saveMobileData && network == NetworkType.CELLULAR) DataSaver else Standard
     }
 }
-
-/** Upper bound of payload bytes this plan moves (both directions), for the data-use hint. */
-fun TestPlan.plannedBytes(): Long =
-    if (detailedSteps.isNotEmpty()) detailedSteps.sumOf { it.bytes * it.rounds }
-    else downloadSteps.sumOf { it.bytes * it.rounds } * downloadConnections +
-        uploadSteps.sumOf { it.bytes * it.rounds } * uploadConnections

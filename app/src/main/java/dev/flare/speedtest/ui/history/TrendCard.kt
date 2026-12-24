@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,12 +29,14 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import dev.flare.speedtest.R
 import dev.flare.speedtest.domain.SpeedTestRecord
 import dev.flare.speedtest.domain.SpeedUnit
+import dev.flare.speedtest.ui.components.ChoiceOption
+import dev.flare.speedtest.ui.components.ConnectedChoice
 import dev.flare.speedtest.ui.components.FlareCard
-import dev.flare.speedtest.ui.components.SectionLabel
 import dev.flare.speedtest.ui.components.formatMillis
 import dev.flare.speedtest.ui.components.formatSpeed
 import dev.flare.speedtest.ui.components.label
@@ -67,9 +67,9 @@ fun TrendCard(records: List<SpeedTestRecord>, unit: SpeedUnit, modifier: Modifie
         }
     }
     val color = when (metric) {
-        TrendMetric.DOWNLOAD -> palette.download
-        TrendMetric.UPLOAD -> palette.upload
-        TrendMetric.PING -> palette.latency
+        TrendMetric.DOWNLOAD -> palette.download.accent
+        TrendMetric.UPLOAD -> palette.upload.accent
+        TrendMetric.PING -> palette.latency.accent
     }
     val maxValue = remember(values) { niceCeiling(values.maxOrNull() ?: 1.0) }
     val average = if (values.isEmpty()) 0.0 else values.average()
@@ -84,42 +84,23 @@ fun TrendCard(records: List<SpeedTestRecord>, unit: SpeedUnit, modifier: Modifie
     }
 
     FlareCard(modifier) {
-        SectionLabel(stringResource(R.string.chart_title)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.chart_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Text(
                 stringResource(R.string.chart_average, "${format(average)} $unitLabel"),
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelLarge,
                 color = color,
             )
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TrendMetric.entries.forEach { option ->
-                val optionColor = when (option) {
-                    TrendMetric.DOWNLOAD -> palette.download
-                    TrendMetric.UPLOAD -> palette.upload
-                    TrendMetric.PING -> palette.latency
-                }
-                FilterChip(
-                    selected = metric == option,
-                    onClick = { metric = option },
-                    label = {
-                        Text(
-                            stringResource(
-                                when (option) {
-                                    TrendMetric.DOWNLOAD -> R.string.metric_download
-                                    TrendMetric.UPLOAD -> R.string.metric_upload
-                                    TrendMetric.PING -> R.string.metric_ping
-                                },
-                            ),
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = optionColor.copy(alpha = 0.18f),
-                        selectedLabelColor = colors.onSurface,
-                    ),
-                )
-            }
-        }
-        Box(Modifier.fillMaxWidth().height(150.dp)) {
+        ConnectedChoice(
+            listOf(
+                ChoiceOption(TrendMetric.DOWNLOAD, stringResource(R.string.metric_download)),
+                ChoiceOption(TrendMetric.UPLOAD, stringResource(R.string.metric_upload)),
+                ChoiceOption(TrendMetric.PING, stringResource(R.string.metric_ping)),
+            ),
+            metric, { metric = it },
+        )
+        Box(Modifier.fillMaxWidth().height(150.dp).clearAndSetSemantics {}) {
             val grid = colors.outlineVariant
             Canvas(Modifier.fillMaxWidth().height(150.dp)) {
                 drawGrid(grid)
@@ -169,7 +150,7 @@ private fun DrawScope.drawAverage(average: Double, max: Double, color: Color) {
     val y = chartBottom() - (chartBottom() - chartTop()) * (average / max).toFloat().coerceIn(0f, 1f)
     drawLine(
         color.copy(alpha = 0.6f), Offset(0f, y), Offset(size.width, y),
-        strokeWidth = 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx())),
+        strokeWidth = 2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8.dp.toPx(), 6.dp.toPx())),
     )
 }
 
@@ -199,9 +180,9 @@ private fun DrawScope.drawSeries(values: List<Double>, max: Double, color: Color
         }
         drawPath(area, Brush.verticalGradient(listOf(color.copy(alpha = 0.30f), color.copy(alpha = 0f)), startY = top, endY = bottom))
     }
-    drawPath(line, color, style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawPath(line, color, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
     values.indices.forEach { i ->
-        drawCircle(color, radius = 2.5.dp.toPx(), center = Offset(x(i), y(values[i])))
+        drawCircle(color, radius = 3.dp.toPx(), center = Offset(x(i), y(values[i])))
     }
     val last = values.lastIndex
     drawCircle(color.copy(alpha = 0.25f), radius = 9.dp.toPx(), center = Offset(x(last), y(values[last])))

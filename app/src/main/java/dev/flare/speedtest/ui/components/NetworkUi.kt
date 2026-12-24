@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lan
@@ -22,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.flare.speedtest.R
 import dev.flare.speedtest.domain.NetworkType
@@ -48,31 +46,24 @@ fun NetworkType.label(): String = stringResource(
     },
 )
 
-/** Pill with the current connection type and, once known, the provider. */
+/** Pill with the current connection type. */
 @Composable
-fun NetworkChip(type: NetworkType, modifier: Modifier = Modifier, detail: String? = null) {
+fun NetworkChip(type: NetworkType, modifier: Modifier = Modifier) {
     val offline = type == NetworkType.OFFLINE
+    val colors = MaterialTheme.colorScheme
     Surface(
-        modifier = modifier.widthIn(max = 240.dp),
+        modifier = modifier,
         shape = CircleShape,
-        color = if (offline) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-        contentColor = if (offline) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurface,
+        color = if (offline) colors.errorContainer else colors.surfaceContainerHigh,
+        contentColor = if (offline) colors.onErrorContainer else colors.onSurface,
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Icon(
-                type.icon(), contentDescription = null, modifier = Modifier.size(16.dp),
-                tint = if (offline) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.primary,
-            )
-            Text(
-                if (detail.isNullOrBlank()) type.label() else "${type.label()} · $detail",
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Icon(type.icon(), contentDescription = null, modifier = Modifier.size(18.dp))
+            Text(type.label(), style = MaterialTheme.typography.labelLarge, maxLines = 1)
         }
     }
 }

@@ -25,6 +25,8 @@ data class TestResultEntity(
     @ColumnInfo(name = "isp") val isp: String? = null,
     @ColumnInfo(name = "server_code") val serverCode: String? = null,
     @ColumnInfo(name = "server_city") val serverCity: String? = null,
+    @ColumnInfo(name = "download_series", defaultValue = "''") val downloadSeries: String = "",
+    @ColumnInfo(name = "upload_series", defaultValue = "''") val uploadSeries: String = "",
 )
 
 fun TestResultEntity.toRecord() = SpeedTestRecord(
@@ -35,6 +37,8 @@ fun TestResultEntity.toRecord() = SpeedTestRecord(
         pingMs, jitterMs, downloadMbps, uploadMbps, decodeSamples(samplesJson),
         downloadLoadedMs = loadedDownMs, uploadLoadedMs = loadedUpMs, dataBytes = dataBytes,
         info = if (isp == null && serverCode == null) null else ConnectionInfo(isp = isp, serverCode = serverCode, serverCity = serverCity),
+        downloadSeries = decodeSeries(downloadSeries),
+        uploadSeries = decodeSeries(uploadSeries),
     ),
 )
 
@@ -52,4 +56,6 @@ fun newEntity(networkType: NetworkType, measurement: Measurement, timestampMilli
     isp = measurement.info?.isp,
     serverCode = measurement.info?.serverCode,
     serverCity = measurement.info?.serverCity,
+    downloadSeries = encodeSeries(measurement.downloadSeries),
+    uploadSeries = encodeSeries(measurement.uploadSeries),
 )

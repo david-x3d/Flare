@@ -2,7 +2,7 @@ package dev.flare.speedtest.domain
 
 import kotlinx.coroutines.flow.Flow
 
-/** Runs one full test. Cancelling the collector aborts all in-flight network calls. */
+/** Runs one test. Cancelling the collector aborts all in-flight network calls. */
 fun interface SpeedTestEngine {
     /** Emits [SpeedTestEvent]s and ends with [SpeedTestEvent.Finished]; failures throw [SpeedTestException]. */
     fun run(plan: TestPlan): Flow<SpeedTestEvent>
@@ -21,9 +21,8 @@ interface SettingsRepository {
     val settings: Flow<AppSettings>
     suspend fun setKeepScreenOn(enabled: Boolean)
     suspend fun setSaveHistory(enabled: Boolean)
-    suspend fun setDefaultMode(mode: TestMode)
+    suspend fun setSaveMobileData(enabled: Boolean)
     suspend fun setUnit(unit: SpeedUnit)
-    suspend fun setTestSize(size: TestSize)
     suspend fun setThemeMode(mode: ThemeMode)
     suspend fun setDynamicColor(enabled: Boolean)
     suspend fun setHaptics(enabled: Boolean)

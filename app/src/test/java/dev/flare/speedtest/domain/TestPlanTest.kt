@@ -5,50 +5,30 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TestPlanTest {
-    @Test fun `full reproduces CSV group order and all 49 transfers`() {
-        val steps = TestPlan.full().detailedSteps
-        assertEquals(listOf(10, 8, 8, 6, 6, 4, 4, 3), steps.map { it.rounds })
-        assertEquals(listOf(100_000L, 1_000_000L, 100_000L, 1_000_000L, 10_000_000L, 10_000_000L, 25_000_000L, 99_999_999L), steps.map { it.bytes })
-        assertEquals(listOf(TestPhase.DOWNLOAD, TestPhase.DOWNLOAD, TestPhase.UPLOAD, TestPhase.UPLOAD, TestPhase.DOWNLOAD, TestPhase.UPLOAD, TestPhase.DOWNLOAD, TestPhase.DOWNLOAD), steps.map { it.phase })
-        assertEquals(49, steps.sumOf { it.rounds })
-        assertEquals(515_799_997L, steps.sumOf { it.bytes * it.rounds })
-    }
-
     @Test
-    fun `quick transfers less data and has a shorter budget than every full size`() {
-        fun TestPlan.bytes() = if (detailedSteps.isNotEmpty()) detailedSteps.sumOf { it.bytes * it.rounds } else downloadSteps.sumOf { it.bytes * it.rounds * downloadConnections } + uploadSteps.sumOf { it.bytes * it.rounds * uploadConnections }
-        TestSize.entries.forEach { size ->
-            val quick = TestPlan.forMode(TestMode.QUICK, size)
-            val full = TestPlan.forMode(TestMode.FULL, size)
-            assertTrue(quick.bytes() < full.bytes())
-            assertTrue(quick.phaseBudgetMillis < full.phaseBudgetMillis)
-            assertTrue(quick.latencySamples < full.latencySamples)
-            assertEquals(TestPlan.full(), full)
+    fun `mobile networks get the data saver only while the setting is on`() {
+        assertEquals(TestPlan.DataSaver, TestPlan.forNetwork(NetworkType.CELLULAR, saveMobileData = true))
+        assertEquals(TestPlan.Standard, TestPlan.forNetwork(NetworkType.CELLULAR, saveMobileData = false))
+        (NetworkType.entries - NetworkType.CELLULAR).forEach {
+            assertEquals(TestPlan.Standard, TestPlan.forNetwork(it, saveMobileData = true))
         }
     }
 
     @Test
-    fun `every size ramps up payloads in ascending order from 100 kB`() {
-        TestSize.entries.forEach { size ->
-            val plan = TestPlan.forSize(size)
-            listOf(plan.downloadSteps, plan.uploadSteps).forEach { steps ->
-                assertEquals(100_000L, steps.first().bytes)
-                assertEquals(steps.map { it.bytes }, steps.map { it.bytes }.sorted())
-            }
-            assertEquals(10, plan.latencySamples)
-            assertTrue(plan.downloadConnections in 3..4)
+    fun `hints cover the worst case`() {
+        assertEquals(600_000_000L, TestPlan.Standard.maxBytes)
+        assertEquals(23, TestPlan.Standard.maxSeconds)
+        assertEquals(75_000_000L, TestPlan.DataSaver.maxBytes)
+        assertEquals(15, TestPlan.DataSaver.maxSeconds)
+    }
+
+    @Test
+    fun `plans leave room to measure after the warm-up and stay below the request size Cloudflare accepts`() {
+        listOf(TestPlan.Standard, TestPlan.DataSaver).forEach { plan ->
+            assertTrue(plan.warmUpMillis < plan.minPhaseMillis)
+            assertTrue(plan.minPhaseMillis < plan.maxPhaseMillis)
+            assertTrue(plan.latencySamples >= TestPlan.MIN_LATENCY_SAMPLES)
+            assertTrue(plan.downloadChunkBytes < 100_000_000L)
         }
-    }
-
-    @Test
-    fun `normal reaches 25 MB while small stops at 10 MB`() {
-        assertEquals(25_000_000L, TestPlan.forSize(TestSize.NORMAL).downloadSteps.last().bytes)
-        assertEquals(10_000_000L, TestPlan.forSize(TestSize.SMALL).downloadSteps.last().bytes)
-    }
-
-    @Test
-    fun `larger sizes get a longer time budget`() {
-        val budgets = TestSize.entries.map { TestPlan.forSize(it).phaseBudgetMillis }
-        assertEquals(budgets.sorted(), budgets)
     }
 }

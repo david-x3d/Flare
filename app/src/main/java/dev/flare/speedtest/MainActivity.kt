@@ -37,7 +37,8 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) launchAction = intent?.action
         setContent {
             val settingsViewModel: SettingsViewModel = viewModel(factory = AppViewModelProvider.Factory)
-            val settings by settingsViewModel.settings.collectAsStateWithLifecycle()
+            val stored by settingsViewModel.settings.collectAsStateWithLifecycle()
+            val settings = stored ?: return@setContent
 
             FlareTheme(themeMode = settings.themeMode, dynamicColor = settings.dynamicColor) {
                 // Status/navigation bar icons must follow the app theme, not just the system one.
@@ -48,6 +49,7 @@ class MainActivity : ComponentActivity() {
                     onDispose { }
                 }
                 FlareAppRoot(
+                    settings = settings,
                     windowSizeClass = calculateWindowSizeClass(this@MainActivity),
                     launchAction = launchAction,
                     onLaunchActionHandled = { launchAction = null },

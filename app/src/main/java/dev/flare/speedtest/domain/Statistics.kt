@@ -35,28 +35,4 @@ object Statistics {
         val variance = values.sumOf { (it - mean) * (it - mean) } / values.size
         return sqrt(variance)
     }
-
-    /**
-     * Percentile with linear interpolation between closest ranks (the "type 7" definition used by
-     * NumPy and Excel). [fraction] is in 0..1; empty input yields 0.
-     */
-    fun percentile(values: List<Double>, fraction: Double): Double {
-        if (values.isEmpty()) return 0.0
-        val sorted = values.sorted()
-        if (sorted.size == 1) return sorted[0]
-        val rank = fraction.coerceIn(0.0, 1.0) * (sorted.size - 1)
-        val lower = rank.toInt()
-        val upper = minOf(lower + 1, sorted.lastIndex)
-        return sorted[lower] + (sorted[upper] - sorted[lower]) * (rank - lower)
-    }
-
-    /**
-     * Robust throughput estimate from per-round measurements. Early rounds are slowed by TCP slow
-     * start and request latency, so the mean would under-report; the 90th percentile ignores them
-     * while still shrugging off a single lucky outlier.
-     */
-    fun robustThroughput(roundMbps: List<Double>, fraction: Double = ROBUST_PERCENTILE): Double =
-        percentile(roundMbps, fraction)
-
-    const val ROBUST_PERCENTILE = 0.9
 }

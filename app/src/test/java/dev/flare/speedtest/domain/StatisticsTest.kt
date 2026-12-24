@@ -49,29 +49,4 @@ class StatisticsTest {
         assertEquals(0.0, Statistics.standardDeviation(listOf(20.0)), 0.0)
         assertEquals(0.0, Statistics.standardDeviation(emptyList()), 0.0)
     }
-
-    @Test
-    fun `percentile interpolates linearly between ranks`() {
-        val values = listOf(10.0, 20.0, 30.0, 40.0, 50.0)
-        assertEquals(10.0, Statistics.percentile(values, 0.0), 1e-12)
-        assertEquals(30.0, Statistics.percentile(values, 0.5), 1e-12)
-        assertEquals(46.0, Statistics.percentile(values, 0.9), 1e-12)
-        assertEquals(50.0, Statistics.percentile(values, 1.0), 1e-12)
-    }
-
-    @Test
-    fun `percentile handles unsorted input single value and out of range fractions`() {
-        assertEquals(46.0, Statistics.percentile(listOf(50.0, 10.0, 40.0, 20.0, 30.0), 0.9), 1e-12)
-        assertEquals(7.0, Statistics.percentile(listOf(7.0), 0.9), 0.0)
-        assertEquals(50.0, Statistics.percentile(listOf(10.0, 50.0), 3.0), 0.0)
-        assertEquals(0.0, Statistics.percentile(emptyList(), 0.9), 0.0)
-    }
-
-    @Test
-    fun `robust throughput discards slow-start rounds that drag a mean down`() {
-        val rounds = listOf(5.0, 20.0, 90.0, 95.0, 100.0, 100.0, 98.0, 101.0, 99.0, 100.0)
-        val robust = Statistics.robustThroughput(rounds)
-        assertEquals(true, robust in 99.0..101.0)
-        assertEquals(true, Statistics.mean(rounds) < 85.0)
-    }
 }

@@ -32,39 +32,14 @@
     <string name="test_start">Start</string>
     <string name="test_stop">Stop</string>
     <string name="test_again">Test again</string>
-    <string name="cd_gauge">Speed gauge</string>
     <string name="cd_start">Start speed test</string>
-    <string name="test_tap_hint">Tap to measure your connection</string>
-    <string name="test_server_hint">Measured against Cloudflare\'s global network</string>
-    <string name="mode_quick">Quick</string>
-    <string name="mode_full">Full</string>
-    <string name="mode_quick_info">Up to %1$s · about %2$d s</string>
-    <string name="mode_full_info">About %1$s · up to 3 min · 49 transfers</string>
-    <string name="size_small">Small</string>
-    <string name="size_normal">Normal</string>
-    <string name="size_large">Large</string>
-    <string name="cd_test_size_menu">Choose test size</string>
-    <string name="phase_ready">Ready</string>
-    <string name="phase_ping">Ping</string>
-    <string name="phase_download">Download</string>
-    <string name="phase_upload">Upload</string>
-    <string name="phase_done">Done</string>
     <string name="metric_ping">Ping</string>
     <string name="metric_jitter">Jitter</string>
     <string name="metric_download">Download</string>
     <string name="metric_upload">Upload</string>
-    <string name="metric_loaded">Ping under load</string>
-    <string name="jitter_value">Jitter %1$s ms</string>
-    <string name="loaded_value">Busy %1$s ms</string>
-    <string name="live_chart_title">Throughput</string>
-    <string name="provider_server">%1$s · Server %2$s</string>
-    <string name="server_only">Server %1$s</string>
     <string name="share_text">Flare speed test\n↓ %1$s %3$s · ↑ %2$s %3$s\nPing %4$s ms · Jitter %5$s ms</string>
-    <string name="last_test">Last test</string>
-    <string name="last_test_details">Show details</string>
 
     <!-- Result summary -->
-    <string name="score_label">Score</string>
     <string name="grade_excellent">Excellent connection</string>
     <string name="grade_good">Good connection</string>
     <string name="grade_fair">Fair connection</string>
@@ -81,32 +56,17 @@
     <string name="usecase_gaming">Gaming</string>
     <string name="usecase_backup">Cloud backup</string>
     <string name="bloat_title">Responsiveness under load</string>
-    <string name="bloat_increase">+%1$s ms while busy</string>
-    <string name="bloat_body_good">Latency stays low while the line is saturated.</string>
-    <string name="bloat_body_ok">Latency rises a little while the line is busy.</string>
-    <string name="bloat_body_bad">Latency rises sharply while the line is busy (bufferbloat). Calls and games may lag during downloads.</string>
+    <string name="bloat_body_good">Your ping stays low even when the line is busy (+%1$s ms).</string>
+    <string name="bloat_body_ok">Your ping rises a little when the line is busy (+%1$s ms).</string>
+    <string name="bloat_body_bad">Your ping rises sharply when the line is busy (+%1$s ms). Calls and games may lag during downloads.</string>
     <string name="fact_data">Data used</string>
     <string name="fact_network">Network</string>
     <string name="fact_provider">Provider</string>
     <string name="fact_server">Server</string>
-    <string name="fact_loaded_down">Ping during download</string>
-    <string name="fact_loaded_up">Ping during upload</string>
-    <string name="insight_note">Estimates based on throughput, ping and jitter. Actual experience also depends on the service.</string>
+    <string name="insight_note">Score and suitability are estimates based on speed, ping and jitter.</string>
 
     <!-- Full test steps -->
-    <string name="full_steps">Measurement steps</string>
-    <string name="full_budget">49 transfers, 515.8 MB planned payload plus overhead. Tap a step for per-transfer details.</string>
     <string name="export_transfers">Export transfers</string>
-    <string name="step_rounds">%1$d / %2$d</string>
-    <string name="step_pending">Waiting for measurement</string>
-    <string name="sample_completed">Completed</string>
-    <string name="sample_timeout">Time limit reached</string>
-    <string name="sample_failed">Transfer failed</string>
-    <string name="sample_skipped">Skipped: time budget used up</string>
-    <string name="sample_duration">%1$s ms</string>
-    <string name="sample_latency">TTFB %1$s ms</string>
-    <string name="sample_server">Server %1$s ms</string>
-    <string name="sample_loaded">Loaded ping %1$s ms (%2$d)</string>
 
     <!-- Errors -->
     <string name="error_title">Test failed</string>
@@ -120,7 +80,7 @@
     <!-- History -->
     <string name="history_title">History</string>
     <string name="history_empty_title">No tests yet</string>
-    <string name="history_empty_body">Run your first speed test. Every result lands here with trends, averages and details.</string>
+    <string name="history_empty_body">Your results show up here, with averages and trends.</string>
     <string name="history_empty_action">Run a test</string>
     <string name="history_clear_all">Delete all tests</string>
     <string name="history_clear_title">Delete all tests?</string>
@@ -129,7 +89,6 @@
     <string name="history_export">Export CSV</string>
     <string name="export_failed">Could not export results. Please try another location.</string>
     <string name="history_no_matches">No tests match this filter.</string>
-    <string name="history_hint">Swipe left to delete · tap for details</string>
     <string name="period_7d">7 days</string>
     <string name="period_30d">30 days</string>
     <string name="period_all">All time</string>
@@ -147,21 +106,16 @@
 
     <!-- Settings -->
     <string name="settings_title">Settings</string>
-    <string name="section_test">Testing</string>
+    <string name="section_test">Speed test</string>
     <string name="section_appearance">Appearance</string>
-    <string name="section_behavior">Behavior</string>
     <string name="section_about">About</string>
-    <string name="default_mode">Default mode</string>
-    <string name="default_mode_hint">Selected when Flare opens. You can switch before every test.</string>
-    <string name="settings_test_size">Quick test size</string>
-    <string name="settings_test_size_hint">Controls data use in Quick mode. Full always runs the fixed 49-transfer sequence.</string>
     <string name="settings_unit">Speed unit</string>
     <string name="settings_theme">Theme</string>
     <string name="theme_system">System</string>
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
     <string name="settings_dynamic_color">Wallpaper colors</string>
-    <string name="settings_dynamic_color_desc">Use Material You colors instead of Flare\'s navy and flame.</string>
+    <string name="settings_dynamic_color_desc">Take the colors from your wallpaper.</string>
     <string name="settings_dynamic_color_unavailable">Requires Android 12 or newer.</string>
     <string name="keep_screen_on">Keep screen awake</string>
     <string name="keep_screen_on_hint">Keep the display on while a test is running.</string>
@@ -169,7 +123,29 @@
     <string name="save_history_hint">Store completed tests on this device.</string>
     <string name="haptics">Haptic feedback</string>
     <string name="haptics_hint">A soft tick when a phase starts and when the test finishes.</string>
-    <string name="about_body">Flare measures ping, jitter, download and upload against speed.cloudflare.com. Not affiliated with Cloudflare; the endpoints are not an official, stable API.</string>
+    <string name="about_body">Measures against speed.cloudflare.com. Flare is not affiliated with Cloudflare.</string>
     <string name="about_version">Version %1$s</string>
     <string name="about_source">Source code</string>
+
+    <!-- Test flow, result and settings texts added in 3.0 -->
+    <string name="last_test">Last test · %1$s</string>
+    <string name="ready_title">How fast is your internet?</string>
+    <string name="ready_hint">Takes %1$d seconds at most and uses up to %2$s</string>
+    <string name="running_ping">Measuring ping</string>
+    <string name="running_download">Download</string>
+    <string name="running_upload">Upload</string>
+    <string name="metric_ping_busy">Under load</string>
+    <string name="chart_speed_title">Speed</string>
+    <string name="facts_title">Connection</string>
+    <string name="cd_score">Score %1$d of 100</string>
+    <string name="usecase_ok">Works well</string>
+    <string name="usecase_not_ok">Too slow for this</string>
+    <string name="error_rate_limited">Cloudflare is limiting requests because many tests ran in a short time. Wait a few minutes and try again.</string>
+    <string name="export_done">Export saved</string>
+    <string name="save_mobile_data">Save mobile data</string>
+    <string name="save_mobile_data_hint">On mobile networks a test uses at most %1$s instead of %2$s.</string>
+    <string name="about_licenses">Licenses</string>
+    <string name="about_licenses_hint">Fonts and libraries used</string>
+    <string name="action_close">Close</string>
+    <string name="licenses_libraries">Flare is released under the MIT License. It uses AndroidX, Jetpack Compose, Material 3, Kotlin, kotlinx.coroutines and OkHttp, all under the Apache License 2.0.</string>
 </resources>

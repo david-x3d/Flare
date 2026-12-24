@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [TestResultEntity::class], version = 3, exportSchema = true)
+@Database(entities = [TestResultEntity::class], version = 4, exportSchema = true)
 abstract class FlareDatabase : RoomDatabase() {
     abstract fun testResultDao(): TestResultDao
 
@@ -29,9 +29,16 @@ abstract class FlareDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE test_results ADD COLUMN download_series TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE test_results ADD COLUMN upload_series TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
         fun create(context: Context): FlareDatabase =
             Room.databaseBuilder(context.applicationContext, FlareDatabase::class.java, "flare.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                 .build()
     }
 }

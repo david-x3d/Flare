@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -27,6 +29,7 @@ fun SpeedTestError.message(): String = when (this) {
     SpeedTestError.Offline -> stringResource(R.string.error_offline)
     is SpeedTestError.Unreachable -> stringResource(R.string.error_unreachable, host)
     SpeedTestError.Timeout -> stringResource(R.string.error_timeout)
+    SpeedTestError.RateLimited -> stringResource(R.string.error_rate_limited)
     is SpeedTestError.EndpointChanged -> stringResource(
         R.string.error_endpoint_changed,
         url,
@@ -43,19 +46,23 @@ fun ErrorCard(error: SpeedTestError, onRetry: () -> Unit, onDismiss: () -> Unit,
         color = MaterialTheme.colorScheme.errorContainer,
         contentColor = MaterialTheme.colorScheme.onErrorContainer,
     ) {
-        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(
                     if (error == SpeedTestError.Offline) Icons.Rounded.WifiOff else Icons.Rounded.CloudOff,
                     contentDescription = null,
                     modifier = Modifier.size(28.dp),
                 )
-                Text(stringResource(R.string.error_title), style = MaterialTheme.typography.titleMediumEmphasized)
+                Text(stringResource(R.string.error_title), style = MaterialTheme.typography.titleLarge)
             }
             Text(error.message(), style = MaterialTheme.typography.bodyMedium)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_dismiss)) }
-                TextButton(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                TextButton(onClick = onDismiss, colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onErrorContainer)) { Text(stringResource(R.string.action_dismiss)) }
+                Button(
+                    onClick = onRetry,
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError),
+                ) { Text(stringResource(R.string.action_retry)) }
             }
         }
     }
