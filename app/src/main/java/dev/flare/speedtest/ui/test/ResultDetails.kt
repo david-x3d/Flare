@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -40,6 +41,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import dev.flare.speedtest.R
@@ -100,7 +102,8 @@ internal fun ColumnScope.ResultDetails(metric: Metric, m: Measurement, networkTy
                     listOf(R.string.example_photos to 80 * MB, R.string.example_video to 500 * MB, R.string.example_backup to 20 * GB)
                 }
                 examples.forEach { (name, bytes) ->
-                    Line("${stringResource(name)} (${formatBytes(bytes)})", Quality.secondsFor(bytes, mbps)?.let { formatDuration(it) } ?: "–")
+                    // The size never breaks in the middle.
+                    Line("${stringResource(name)} (${formatBytes(bytes)})".replace(Regex(" (?=\\S+\\)$)"), "\u00A0"), Quality.secondsFor(bytes, mbps)?.let { formatDuration(it) } ?: "–")
                 }
             }
             val cases = if (down) listOf(UseCase.BROWSING, UseCase.STREAMING_HD, UseCase.STREAMING_4K) else listOf(UseCase.VIDEO_CALLS, UseCase.CLOUD_BACKUP)
@@ -133,9 +136,9 @@ internal fun ColumnScope.ResultDetails(metric: Metric, m: Measurement, networkTy
             Block(stringResource(R.string.facts_title), paint, rise()) {
                 val info = m.info
                 val server = info?.serverCity?.let { city -> info.serverCode?.let { "$city ($it)" } ?: city } ?: info?.serverCode
-                Line(stringResource(R.string.fact_network), networkType.label())
-                info?.isp?.let { Line(stringResource(R.string.fact_provider), it) }
-                server?.let { Line(stringResource(R.string.fact_server), "Cloudflare, $it") }
+                Line(stringResource(R.string.fact_network), networkType.label(), longValue = true)
+                info?.isp?.let { Line(stringResource(R.string.fact_provider), it, longValue = true) }
+                server?.let { Line(stringResource(R.string.fact_server), "Cloudflare, $it", longValue = true) }
                 if (m.dataBytes > 0) Line(stringResource(R.string.fact_data), formatBytes(m.dataBytes))
             }
         }
@@ -158,10 +161,10 @@ private fun Block(title: String?, paint: Paint, modifier: Modifier, content: @Co
 }
 
 @Composable
-private fun Line(label: String, value: String) {
+private fun Line(label: String, value: String, longValue: Boolean = false) {
     Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-        Text(value, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.End, modifier = Modifier.weight(0.8f))
+        Text(value, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.End, modifier = if (longValue) Modifier.weight(1.4f) else Modifier)
     }
 }
 
@@ -175,17 +178,27 @@ private fun Tiles(tiles: List<Tile>, paint: Paint, modifier: Modifier) {
         Block(null, paint, modifier) { tiles.forEach { Line(it.label, "${it.value} ${it.unit}".trim()) } }
         return
     }
-    Row(modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        tiles.forEach { tile ->
-            Surface(
-                Modifier.weight(1f).fillMaxHeight().semantics(mergeDescendants = true) {},
-                shape = RoundedCornerShape(32.dp), color = paint.tile, contentColor = paint.ink,
-            ) {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 16.dp), verticalArrangement = Arrangement.SpaceBetween) {
-                    Text(tile.label, style = MaterialTheme.typography.labelLarge)
-                    Column {
-                        Text(tile.value, style = NumberStyle.copy(fontSize = 30.dp.asText(), lineHeight = 34.dp.asText()), maxLines = 1, softWrap = false)
-                        Text(tile.unit.ifEmpty { " " }, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    BoxWithConstraints(modifier) {
+        // All numbers share one size, small enough for the widest to fit its tile.
+        val room = (maxWidth - 8.dp * (tiles.size - 1)) / tiles.size - 32.dp
+        val widest = remember(tiles.map { it.value }, density) {
+            with(density) { tiles.maxOf { measurer.measure(it.value, NumberStyle.copy(fontSize = 30.dp.toSp()), softWrap = false).size.width }.toDp() }
+        }
+        val number = 30.dp * (room / widest).coerceIn(0.4f, 1f)
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            tiles.forEach { tile ->
+                Surface(
+                    Modifier.weight(1f).fillMaxHeight().semantics(mergeDescendants = true) {},
+                    shape = RoundedCornerShape(32.dp), color = paint.tile, contentColor = paint.ink,
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.SpaceBetween) {
+                        Text(tile.label, style = MaterialTheme.typography.labelLarge)
+                        Column {
+                            Text(tile.value, style = NumberStyle.copy(fontSize = number.asText(), lineHeight = 34.dp.asText()), maxLines = 1, softWrap = false)
+                            Text(tile.unit.ifEmpty { " " }, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                        }
                     }
                 }
             }

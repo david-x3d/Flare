@@ -206,6 +206,29 @@ class ScreenSmokeTest {
         compose.onNodeWithText("Peak").assertDoesNotExist()
     }
 
+    /** The numbers of a common 360 dp phone with the widest figures the tiles have to hold. */
+    @Config(sdk = [35], qualifiers = "de-w360dp-h780dp-xxhdpi")
+    @Test fun phoneDownload() = render("phone_download", content = result("DOWNLOAD", m = measurement.copy(
+        downloadMbps = 80.9, downloadLoadedMs = 150.0, downloadSeries = List(60) { 60f + it % 7 * 6.23f },
+    )))
+
+    @Config(sdk = [35], qualifiers = "de-w360dp-h780dp-xxhdpi")
+    @Test fun phoneGigabit() = render("phone_gigabit", content = result("DOWNLOAD", m = measurement.copy(
+        downloadMbps = 1284.0, downloadLoadedMs = 1150.0, downloadSeries = List(60) { 1100f + it % 7 * 60f },
+    )))
+
+    @Config(sdk = [35], qualifiers = "de-w360dp-h780dp-xxhdpi")
+    @Test fun phonePing() = render("phone_ping", content = result("PING"))
+
+    @Config(sdk = [35], qualifiers = "de-w360dp-h780dp-xxhdpi")
+    @Test fun phoneResult() = render("phone_result", content = testScreen(done))
+
+    @Config(sdk = [35], qualifiers = "de-w360dp-h780dp-xxhdpi")
+    @Test fun phoneHistory() = render("phone_history", content = history(records().reversed()))
+
+    @Config(sdk = [35], qualifiers = "de-w360dp-h780dp-xxhdpi")
+    @Test fun phoneSettings() = render("phone_settings", content = settings())
+
     @Test fun historyPage() = render("history", content = history(records().reversed()))
 
     @Test fun historyDark() = render("history_dark", dark = true, colors = ColorTheme.BERRY, content = history(records().reversed()))

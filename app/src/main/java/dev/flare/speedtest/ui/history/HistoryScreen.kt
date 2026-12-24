@@ -150,7 +150,8 @@ fun HistoryScreen(
     val stage = Stage(back, front)
     SystemBars(stage.back, MaterialTheme.colorScheme.surface)
 
-    Column(modifier.fillMaxSize()) {
+    // Opaque, or the start screen shows through while this page slides in.
+    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
         // The bar stays put while the coloured block below it scrolls away.
         Row(
             Modifier.fillMaxWidth().background(stage.back).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)).padding(horizontal = 16.dp, vertical = 8.dp),

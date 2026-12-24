@@ -105,7 +105,8 @@ fun FlareAppRoot(settings: AppSettings, launchAction: String? = null, onLaunchAc
         onLaunchActionHandled()
     }
 
-    val slide = spring<IntOffset>(dampingRatio = 0.8f, stiffness = 380f)
+    // No bounce here: a page that overshoots would uncover the one behind it at the edge.
+    val slide = spring<IntOffset>(dampingRatio = 1f, stiffness = 380f)
     val fade = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
     val zoom = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
 

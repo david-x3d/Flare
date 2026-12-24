@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read # TEMPORARY
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -89,6 +90,8 @@ jobs:
     needs: apk
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      ANDROID_AVD_HOME: /home/runner/.android/avd
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v6
@@ -103,13 +106,29 @@ jobs:
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
           image="system-images;android-35;google_apis;x86_64"
           yes | "$sdk/sdkmanager" --install emulator platform-tools "$image" > /dev/null
+          mkdir -p "$ANDROID_AVD_HOME"
           echo no | "$sdk/avdmanager" create avd -n check -k "$image" -d pixel_6 --force
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1 >> "$GITHUB_PATH"
           nohup "$ANDROID_HOME/emulator/emulator" -avd check -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 4096 > emulator.log 2>&1 &
-          timeout 400 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          emulator=$!
+          for _ in $(seq 100); do
+            if [ "$("$ANDROID_HOME/platform-tools/adb" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then exit 0; fi
+            kill -0 $emulator 2>/dev/null || break
+            sleep 3
+          done
+          cat emulator.log; exit 1
+      - uses: actions/download-artifact@v6 # TEMPORARY: the preview with the reported bug
+        with:
+          name: flare-preview-apk
+          path: before
+          run-id: 51674565071
+          github-token: ${{ github.token }}
+      - name: Reproduce the bug # TEMPORARY
+        continue-on-error: true
+        run: python3 .github/scripts/emulator_check.py before/*.apk emulator/before
       - name: Use the app
-        run: python3 .github/scripts/emulator_check.py apk/*.apk emulator
+        run: python3 .github/scripts/emulator_check.py apk/*.apk emulator/now
       - uses: actions/upload-artifact@v6
         if: always()
         with:

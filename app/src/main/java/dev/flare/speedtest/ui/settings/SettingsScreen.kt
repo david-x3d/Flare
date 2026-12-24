@@ -111,7 +111,8 @@ fun SettingsScreen(
     val stage = Flare.palette.run { stage(download) }
     SystemBars(stage.back, MaterialTheme.colorScheme.surface)
 
-    Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+    // Opaque, or the start screen shows through while this page slides in.
+    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(
             Modifier
                 .fillMaxWidth()
