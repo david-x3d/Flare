@@ -1,10 +1,5 @@
 package dev.flare.speedtest.ui.components
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lan
 import androidx.compose.material.icons.rounded.Public
@@ -12,16 +7,9 @@ import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiOff
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import dev.flare.speedtest.R
 import dev.flare.speedtest.domain.NetworkType
 
@@ -45,25 +33,3 @@ fun NetworkType.label(): String = stringResource(
         NetworkType.OFFLINE -> R.string.network_offline
     },
 )
-
-/** Pill with the current connection type. */
-@Composable
-fun NetworkChip(type: NetworkType, modifier: Modifier = Modifier) {
-    val offline = type == NetworkType.OFFLINE
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = modifier,
-        shape = CircleShape,
-        color = if (offline) colors.errorContainer else colors.surfaceContainerHigh,
-        contentColor = if (offline) colors.onErrorContainer else colors.onSurface,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Icon(type.icon(), contentDescription = null, modifier = Modifier.size(18.dp))
-            Text(type.label(), style = MaterialTheme.typography.labelLarge, maxLines = 1)
-        }
-    }
-}

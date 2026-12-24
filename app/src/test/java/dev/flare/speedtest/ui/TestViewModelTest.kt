@@ -1,6 +1,7 @@
 package dev.flare.speedtest.ui
 
 import dev.flare.speedtest.domain.AppSettings
+import dev.flare.speedtest.domain.ColorTheme
 import dev.flare.speedtest.domain.HistoryRepository
 import dev.flare.speedtest.domain.Measurement
 import dev.flare.speedtest.domain.NetworkMonitor
@@ -68,12 +69,13 @@ class TestViewModelTest {
         override suspend fun setKeepScreenOn(enabled: Boolean) = Unit
         override suspend fun setSaveHistory(enabled: Boolean) = Unit
         override suspend fun setHaptics(enabled: Boolean) = Unit
-        override suspend fun setDynamicColor(enabled: Boolean) = state.update { it.copy(dynamicColor = enabled) }
+        override suspend fun setColorTheme(theme: ColorTheme) = state.update { it.copy(colorTheme = theme) }
         private fun MutableStateFlow<AppSettings>.update(f: (AppSettings) -> AppSettings) { value = f(value) }
     }
 
-    private class FakeNetwork(var type: NetworkType) : NetworkMonitor {
-        override val networkType: Flow<NetworkType> = flow { emit(type) }
+    private class FakeNetwork(initial: NetworkType) : NetworkMonitor {
+        override val networkType = MutableStateFlow(initial)
+        var type by networkType::value
         override fun currentType() = type
     }
 
@@ -197,6 +199,29 @@ class TestViewModelTest {
         vm.start()
         advanceUntilIdle()
         assertEquals(SpeedTestError.Offline, vm.uiState.value.error)
+        job.cancel()
+    }
+
+    @Test
+    fun `moving to another network stops the test instead of using up mobile data`() = runTest(dispatcher) {
+        val network = FakeNetwork(NetworkType.WIFI)
+        val history = FakeHistory()
+        var cancelled = false
+        val vm = viewModel(
+            { flow { emit(SpeedTestEvent.PhaseStarted(TestPhase.DOWNLOAD)); try { awaitCancellation() } finally { cancelled = true } } },
+            history, network,
+        )
+        val job = launchCollect(vm)
+        vm.start()
+        runCurrent()
+        network.type = NetworkType.OFFLINE // a short gap alone is no reason to stop
+        runCurrent()
+        assertTrue(vm.uiState.value.isRunning)
+        network.type = NetworkType.CELLULAR
+        advanceUntilIdle()
+        assertTrue(cancelled)
+        assertEquals(SpeedTestError.NetworkChanged, vm.uiState.value.error)
+        assertTrue(history.saved.isEmpty())
         job.cancel()
     }
 

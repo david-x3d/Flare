@@ -14,11 +14,13 @@ enum class SpeedUnit(val factorFromMbps: Double) {
 
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
+/** The colour schemes to choose from. [WALLPAPER] follows the system palette (Android 12+). */
+enum class ColorTheme { LIME, OCEAN, BERRY, LAVENDER, SUN, EMBER, MONO, WALLPAPER }
+
 data class AppSettings(
     val unit: SpeedUnit = SpeedUnit.MBIT_PER_SECOND,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
-    /** Off by default: Flare's own palette is part of its look. */
-    val dynamicColor: Boolean = false,
+    val colorTheme: ColorTheme = ColorTheme.LIME,
     /** Caps the data a test may use on mobile networks. */
     val saveMobileData: Boolean = true,
     val keepScreenOn: Boolean = true,
@@ -92,6 +94,9 @@ sealed interface SpeedTestError {
     data class Unreachable(val host: String) : SpeedTestError
 
     data object Timeout : SpeedTestError
+
+    /** The device moved to another kind of network halfway, so the numbers would describe neither. */
+    data object NetworkChanged : SpeedTestError
 
     /** Cloudflare throttles clients that run many tests in a row. */
     data object RateLimited : SpeedTestError

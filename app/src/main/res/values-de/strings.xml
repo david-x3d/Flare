@@ -1,16 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="nav_test">Test</string>
     <string name="nav_history">Verlauf</string>
     <string name="nav_settings">Einstellungen</string>
     <string name="action_delete">Löschen</string>
     <string name="action_cancel">Abbrechen</string>
     <string name="action_retry">Erneut versuchen</string>
-    <string name="action_dismiss">Schließen</string>
     <string name="action_undo">Rückgängig</string>
     <string name="action_share">Teilen</string>
-    <string name="shortcut_start_short">Speedtest</string>
-    <string name="shortcut_start_long">Speedtest starten</string>
 
     <string name="unit_mbit">Mbit/s</string>
     <string name="unit_mbyte">MB/s</string>
@@ -23,9 +19,9 @@
     <string name="network_other">Anderes Netz</string>
     <string name="network_offline">Offline</string>
 
-    <string name="test_start">Start</string>
+    <string name="test_start">Los</string>
     <string name="test_stop">Stopp</string>
-    <string name="test_again">Neuer Test</string>
+    <string name="test_again">Noch mal</string>
     <string name="cd_start">Speedtest starten</string>
     <string name="metric_ping">Ping</string>
     <string name="metric_jitter">Jitter</string>
@@ -33,14 +29,14 @@
     <string name="metric_upload">Upload</string>
     <string name="share_text">Flare-Speedtest\n↓ %1$s %3$s · ↑ %2$s %3$s\nPing %4$s ms · Jitter %5$s ms</string>
 
-    <string name="grade_excellent">Exzellente Verbindung</string>
-    <string name="grade_good">Gute Verbindung</string>
-    <string name="grade_fair">Mittelmäßige Verbindung</string>
-    <string name="grade_poor">Schwache Verbindung</string>
-    <string name="grade_body_excellent">Schnell und reaktionsfreudig – bereit für alles.</string>
-    <string name="grade_body_good">Meistert den Alltag mühelos.</string>
-    <string name="grade_body_fair">Reicht für das Nötigste, kann bei starker Nutzung schwächeln.</string>
-    <string name="grade_body_poor">Rechne mit Puffern, langsamen Uploads und Verzögerungen.</string>
+    <string name="grade_excellent">Richtig schnell.</string>
+    <string name="grade_good">Schön flott.</string>
+    <string name="grade_fair">Geht so.</string>
+    <string name="grade_poor">Ziemlich lahm.</string>
+    <string name="grade_body_excellent">4K, Gaming, Videoanrufe: alles läuft.</string>
+    <string name="grade_body_good">Reicht locker für den Alltag.</string>
+    <string name="grade_body_fair">Reicht fürs Nötigste, bei viel Last wird es eng.</string>
+    <string name="grade_body_poor">Rechne mit Rucklern und Wartezeiten.</string>
     <string name="usecases_title">Geeignet für</string>
     <string name="usecase_browsing">Surfen</string>
     <string name="usecase_hd">HD-Video</string>
@@ -49,22 +45,21 @@
     <string name="usecase_gaming">Gaming</string>
     <string name="usecase_backup">Cloud-Backup</string>
     <string name="bloat_title">Reaktion unter Last</string>
-    <string name="bloat_body_good">Dein Ping bleibt niedrig, auch wenn die Leitung ausgelastet ist (+%1$s ms).</string>
-    <string name="bloat_body_ok">Dein Ping steigt etwas, wenn die Leitung ausgelastet ist (+%1$s ms).</string>
-    <string name="bloat_body_bad">Dein Ping steigt stark, wenn die Leitung ausgelastet ist (+%1$s ms). Anrufe und Spiele können bei Downloads ruckeln.</string>
+    <string name="bloat_body_good">Dein Ping bleibt niedrig, auch wenn die Leitung voll ist.</string>
+    <string name="bloat_body_ok">Dein Ping steigt etwas, wenn die Leitung voll ist.</string>
+    <string name="bloat_body_bad">Dein Ping steigt stark, wenn die Leitung voll ist. Anrufe und Spiele können bei Downloads ruckeln.</string>
     <string name="fact_data">Datenverbrauch</string>
     <string name="fact_network">Netzwerk</string>
     <string name="fact_provider">Anbieter</string>
     <string name="fact_server">Server</string>
-    <string name="insight_note">Bewertung und Eignung sind Schätzungen anhand von Tempo, Ping und Jitter.</string>
 
     <string name="export_transfers">Transfers exportieren</string>
 
-    <string name="error_title">Test fehlgeschlagen</string>
+    <string name="error_title">Das hat nicht geklappt.</string>
     <string name="error_offline">Du bist offline. Verbinde dich mit WLAN oder mobilen Daten und versuche es erneut.</string>
     <string name="error_unreachable">Der Testserver %1$s ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut.</string>
     <string name="error_timeout">Zeitüberschreitung. Das Netz ist gerade zu langsam oder instabil.</string>
-    <string name="error_endpoint_changed">Der Cloudflare-Endpunkt (%1$s) hat unerwartet geantwortet: %2$s. Cloudflare hat ihn eventuell geändert, da diese Endpunkte keine offizielle, stabile API sind.</string>
+    <string name="error_endpoint_changed">Der Testserver von Cloudflare hat unerwartet geantwortet (%1$s). Vielleicht hat er sich geändert und Flare braucht ein Update.</string>
     <string name="error_unknown">Etwas ist schiefgelaufen: %1$s</string>
     <string name="error_no_detail">keine weiteren Details</string>
 
@@ -82,11 +77,7 @@
     <string name="period_7d">7 Tage</string>
     <string name="period_30d">30 Tage</string>
     <string name="period_all">Gesamt</string>
-    <string name="filter_all">Alle</string>
     <string name="stats_average">Durchschnitt</string>
-    <string name="stats_best">Bestwert %1$s %2$s</string>
-    <string name="chart_title">Verlauf</string>
-    <string name="chart_average">Ø %1$s</string>
     <string name="day_today">Heute</string>
     <string name="day_yesterday">Gestern</string>
     <plurals name="tests_count">
@@ -96,16 +87,12 @@
 
     <string name="settings_title">Einstellungen</string>
     <string name="section_test">Speedtest</string>
-    <string name="section_appearance">Darstellung</string>
     <string name="section_about">Über</string>
     <string name="settings_unit">Einheit</string>
     <string name="settings_theme">Design</string>
     <string name="theme_system">System</string>
     <string name="theme_light">Hell</string>
     <string name="theme_dark">Dunkel</string>
-    <string name="settings_dynamic_color">Farben vom Hintergrundbild</string>
-    <string name="settings_dynamic_color_desc">Farben aus deinem Hintergrundbild übernehmen.</string>
-    <string name="settings_dynamic_color_unavailable">Erfordert Android 12 oder neuer.</string>
     <string name="keep_screen_on">Bildschirm anlassen</string>
     <string name="keep_screen_on_hint">Display bleibt an, solange ein Test läuft.</string>
     <string name="save_history">Ergebnisse speichern</string>
@@ -117,16 +104,9 @@
     <string name="about_source">Quellcode</string>
 
     <!-- Test flow, result and settings texts added in 3.0 -->
-    <string name="last_test">Letzter Test · %1$s</string>
-    <string name="ready_title">Wie schnell ist dein Internet?</string>
-    <string name="ready_hint">Dauert höchstens %1$d Sekunden und verbraucht bis zu %2$s</string>
-    <string name="running_ping">Ping wird gemessen</string>
-    <string name="running_download">Download</string>
-    <string name="running_upload">Upload</string>
-    <string name="metric_ping_busy">Unter Last</string>
-    <string name="chart_speed_title">Tempo</string>
+    <string name="ready_title">Wie schnell ist dein Netz?</string>
+    <string name="ready_hint">%1$s · max. %2$d s · bis zu %3$s</string>
     <string name="facts_title">Verbindung</string>
-    <string name="cd_score">Bewertung %1$d von 100</string>
     <string name="usecase_ok">Läuft gut</string>
     <string name="usecase_not_ok">Dafür zu langsam</string>
     <string name="error_rate_limited">Cloudflare bremst gerade, weil in kurzer Zeit viele Tests liefen. Warte ein paar Minuten und versuche es erneut.</string>
@@ -137,4 +117,41 @@
     <string name="about_licenses_hint">Verwendete Schriften und Bibliotheken</string>
     <string name="action_close">Schließen</string>
     <string name="licenses_libraries">Flare steht unter der MIT-Lizenz. Die App nutzt AndroidX, Jetpack Compose, Material 3, Kotlin, kotlinx.coroutines und OkHttp, alle unter der Apache-Lizenz 2.0.</string>
+    <string name="action_back">Zurück</string>
+    <string name="error_network_changed">Deine Verbindung hat während des Tests gewechselt, deshalb wurde er abgebrochen. Starte ihn neu für ein sauberes Ergebnis.</string>
+    <string name="cd_show_details">Details anzeigen</string>
+    <string name="cd_hide_details">Details schließen</string>
+    <string name="detail_course">Verlauf</string>
+    <string name="detail_peak">Spitze</string>
+    <string name="detail_stability">Stabilität</string>
+    <string name="detail_ping_meanwhile">Ping dabei</string>
+    <string name="detail_reaction">Note unter Last</string>
+    <string name="detail_takes">So lange dauert es</string>
+    <string name="detail_idle">In Ruhe</string>
+    <string name="detail_while_down">Beim Download</string>
+    <string name="detail_while_up">Beim Upload</string>
+    <string name="example_album">Musikalbum</string>
+    <string name="example_movie">HD-Film</string>
+    <string name="example_game">Großes Spiel</string>
+    <string name="example_photos">20 Fotos</string>
+    <string name="example_video">Handyvideo</string>
+    <string name="example_backup">Handy-Backup</string>
+    <string name="duration_instant">Sofort</string>
+    <string name="duration_seconds">%1$d s</string>
+    <string name="duration_minutes">%1$d min</string>
+    <string name="duration_minutes_seconds">%1$d min %2$d s</string>
+    <string name="duration_hours_minutes">%1$d h %2$d min</string>
+    <string name="duration_days">%1$d Tage</string>
+    <string name="stats_summary">%1$s · Bestwert %2$s %3$s</string>
+    <string name="settings_colors">Farben</string>
+    <string name="colors_lime">Limette</string>
+    <string name="colors_ocean">Ozean</string>
+    <string name="colors_berry">Beere</string>
+    <string name="colors_lavender">Lavendel</string>
+    <string name="colors_sun">Sonne</string>
+    <string name="colors_ember">Glut</string>
+    <string name="colors_mono">Mono</string>
+    <string name="colors_wallpaper">Dynamisch</string>
+    <string name="shortcut_start_short">Speedtest</string>
+    <string name="shortcut_start_long">Speedtest starten</string>
 </resources>

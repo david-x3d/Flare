@@ -1,90 +1,81 @@
 package dev.flare.speedtest.ui.theme
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import dev.flare.speedtest.domain.ColorTheme
 
-/*
- * Flare's own scheme. The tones are generated with Google's material-color-utilities from the logo's
- * flame (#FF5A1F, primary), an amber (secondary) and a violet (tertiary); the containers are turned
- * up on top because they carry the big colour blocks of the app. Each metric owns one role:
- * download is primary, upload is tertiary, latency is secondary.
+/** A strong flat colour and the ink that is written on it. */
+@Immutable
+data class Paint(val fill: Color, val ink: Color)
+
+/**
+ * A colour scheme is three paints, one per metric. [download] is also the colour of the app itself.
+ * Everything else (surfaces, outlines, dark mode) is mixed from these.
  */
+@Immutable
+data class Swatch(val download: Paint, val upload: Paint, val ping: Paint)
 
-val FlareDarkColors = darkColorScheme(
-    primary = Color(0xFFFFB59E),
-    onPrimary = Color(0xFF5E1700),
-    primaryContainer = Color(0xFFFF6B35),
-    onPrimaryContainer = Color(0xFF2E0900),
-    inversePrimary = Color(0xFFAE3200),
-    secondary = Color(0xFFF0BE73),
-    onSecondary = Color(0xFF432C00),
-    secondaryContainer = Color(0xFF614000),
-    onSecondaryContainer = Color(0xFFFFDDAF),
-    tertiary = Color(0xFFC7BFFF),
-    onTertiary = Color(0xFF2B1291),
-    tertiaryContainer = Color(0xFF9C8FFF),
-    onTertiaryContainer = Color(0xFF160658),
-    background = Color(0xFF1B110E),
-    onBackground = Color(0xFFF3DED8),
-    surface = Color(0xFF1B110E),
-    onSurface = Color(0xFFF3DED8),
-    surfaceVariant = Color(0xFF58423B),
-    onSurfaceVariant = Color(0xFFDFC0B6),
-    surfaceTint = Color(0xFFFFB59E),
-    inverseSurface = Color(0xFFF3DED8),
-    inverseOnSurface = Color(0xFF3A2E2A),
-    error = Color(0xFFFFB4AB),
-    onError = Color(0xFF690005),
-    errorContainer = Color(0xFF93000A),
-    onErrorContainer = Color(0xFFFFDAD6),
-    outline = Color(0xFFA78A82),
-    outlineVariant = Color(0xFF58423B),
-    scrim = Color(0xFF000000),
-    surfaceBright = Color(0xFF433633),
-    surfaceDim = Color(0xFF1B110E),
-    surfaceContainerLowest = Color(0xFF150C09),
-    surfaceContainerLow = Color(0xFF241916),
-    surfaceContainer = Color(0xFF281D1A),
-    surfaceContainerHigh = Color(0xFF332724),
-    surfaceContainerHighest = Color(0xFF3E322E),
+private fun swatch(fill: Long, ink: Long, upFill: Long, upInk: Long, pingFill: Long, pingInk: Long) =
+    Swatch(Paint(Color(fill), Color(ink)), Paint(Color(upFill), Color(upInk)), Paint(Color(pingFill), Color(pingInk)))
+
+/** The fixed schemes; null for [ColorTheme.WALLPAPER], which is only known at runtime. */
+val ColorTheme.swatch: Swatch?
+    get() = when (this) {
+        ColorTheme.LIME -> swatch(0xFFCDF24B, 0xFF16301C, 0xFFC9B6FF, 0xFF25124F, 0xFFFFB3CF, 0xFF4A0A26)
+        ColorTheme.OCEAN -> swatch(0xFF8FCBFF, 0xFF06264D, 0xFFFFE07A, 0xFF3B2C00, 0xFFFFB59E, 0xFF4A1404)
+        ColorTheme.BERRY -> swatch(0xFFFF9CC8, 0xFF4A0630, 0xFFD6EE72, 0xFF23300A, 0xFFABD6FF, 0xFF0A2A4A)
+        ColorTheme.LAVENDER -> swatch(0xFFCBB8FF, 0xFF26124F, 0xFFA6F0CF, 0xFF053826, 0xFFFFD3A0, 0xFF472600)
+        ColorTheme.SUN -> swatch(0xFFFFD83D, 0xFF332700, 0xFF9ED8FF, 0xFF06294A, 0xFFFFB0C8, 0xFF4A0A26)
+        ColorTheme.EMBER -> swatch(0xFFFF9466, 0xFF3D1000, 0xFFFFE0A3, 0xFF3F2A00, 0xFFD3C4FF, 0xFF25124F)
+        ColorTheme.MONO -> swatch(0xFFE6E6EA, 0xFF18181B, 0xFFBDBDC6, 0xFF18181B, 0xFFFAFAFA, 0xFF18181B)
+        ColorTheme.WALLPAPER -> null
+    }
+
+/** Takes the "fixed" roles of a system palette, which are the same strong tones in light and dark. */
+internal fun ColorScheme.toSwatch() = Swatch(
+    download = Paint(primaryFixedDim, onPrimaryFixed),
+    upload = Paint(tertiaryFixedDim, onTertiaryFixed),
+    ping = Paint(secondaryFixed, onSecondaryFixed),
 )
 
-val FlareLightColors = lightColorScheme(
-    primary = Color(0xFFAE3200),
-    onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFFFF8F6B),
-    onPrimaryContainer = Color(0xFF3A0B00),
-    inversePrimary = Color(0xFFFFB59E),
-    secondary = Color(0xFF7C5715),
-    onSecondary = Color(0xFFFFFFFF),
-    secondaryContainer = Color(0xFFFFD08A),
-    onSecondaryContainer = Color(0xFF432C00),
-    tertiary = Color(0xFF5B4CC1),
-    onTertiary = Color(0xFFFFFFFF),
-    tertiaryContainer = Color(0xFFBDB4FF),
-    onTertiaryContainer = Color(0xFF1A0A66),
-    background = Color(0xFFFFF8F6),
-    onBackground = Color(0xFF231917),
-    surface = Color(0xFFFFF8F6),
-    onSurface = Color(0xFF231917),
-    surfaceVariant = Color(0xFFFDDBD2),
-    onSurfaceVariant = Color(0xFF58423B),
-    surfaceTint = Color(0xFFAE3200),
-    inverseSurface = Color(0xFF392E2B),
-    inverseOnSurface = Color(0xFFFFEDE8),
-    error = Color(0xFFBA1A1A),
-    onError = Color(0xFFFFFFFF),
-    errorContainer = Color(0xFFFFDAD6),
-    onErrorContainer = Color(0xFF93000A),
-    outline = Color(0xFF8C7169),
-    outlineVariant = Color(0xFFDFC0B6),
-    scrim = Color(0xFF000000),
-    surfaceBright = Color(0xFFFFF8F6),
-    surfaceDim = Color(0xFFE8D6D1),
-    surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFFFF1ED),
-    surfaceContainer = Color(0xFFFCEAE5),
-    surfaceContainerHigh = Color(0xFFF7E4DF),
-    surfaceContainerHighest = Color(0xFFF1DFDA),
-)
+internal fun Swatch.lightScheme(): ColorScheme {
+    val (fill, ink) = download
+    fun tint(amount: Float) = lerp(Color.White, fill, amount)
+    val surface = tint(0.10f)
+    val text = lerp(ink, Color.Black, 0.3f)
+    return lightColorScheme(
+        primary = ink, onPrimary = fill, primaryContainer = fill, onPrimaryContainer = ink, inversePrimary = fill,
+        secondary = lerp(ink, fill, 0.2f), onSecondary = Color.White, secondaryContainer = tint(0.6f), onSecondaryContainer = ink,
+        tertiary = upload.ink, onTertiary = upload.fill, tertiaryContainer = upload.fill, onTertiaryContainer = upload.ink,
+        background = surface, onBackground = text, surface = surface, onSurface = text,
+        surfaceVariant = tint(0.36f), onSurfaceVariant = lerp(text, surface, 0.25f), surfaceTint = ink,
+        inverseSurface = ink, inverseOnSurface = surface,
+        outline = lerp(text, surface, 0.45f), outlineVariant = lerp(text, surface, 0.8f),
+        surfaceBright = surface, surfaceDim = lerp(tint(0.4f), Color.Black, 0.1f),
+        surfaceContainerLowest = Color.White, surfaceContainerLow = tint(0.18f), surfaceContainer = tint(0.26f),
+        surfaceContainerHigh = tint(0.32f), surfaceContainerHighest = tint(0.4f),
+    )
+}
+
+internal fun Swatch.darkScheme(): ColorScheme {
+    val (fill, ink) = download
+    val surface = lerp(Color.Black, ink, 0.45f)
+    fun raise(amount: Float) = lerp(surface, fill, amount)
+    val text = lerp(Color.White, fill, 0.14f)
+    return darkColorScheme(
+        primary = fill, onPrimary = ink, primaryContainer = fill, onPrimaryContainer = ink, inversePrimary = ink,
+        secondary = lerp(fill, Color.White, 0.3f), onSecondary = ink, secondaryContainer = raise(0.26f), onSecondaryContainer = text,
+        tertiary = upload.fill, onTertiary = upload.ink, tertiaryContainer = upload.fill, onTertiaryContainer = upload.ink,
+        background = surface, onBackground = text, surface = surface, onSurface = text,
+        surfaceVariant = raise(0.2f), onSurfaceVariant = lerp(text, surface, 0.25f), surfaceTint = fill,
+        inverseSurface = text, inverseOnSurface = ink,
+        outline = lerp(text, surface, 0.45f), outlineVariant = lerp(text, surface, 0.75f),
+        surfaceBright = raise(0.24f), surfaceDim = surface,
+        surfaceContainerLowest = lerp(surface, Color.Black, 0.4f), surfaceContainerLow = raise(0.05f), surfaceContainer = raise(0.09f),
+        surfaceContainerHigh = raise(0.13f), surfaceContainerHighest = raise(0.17f),
+    )
+}

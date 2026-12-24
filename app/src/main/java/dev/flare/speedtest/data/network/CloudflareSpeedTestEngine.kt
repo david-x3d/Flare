@@ -49,9 +49,10 @@ import org.json.JSONObject
  *
  * - **Latency**: one warm-up request (opens the TLS connection), then up to `latencySamples` times
  *   `GET /__down?bytes=0`, timing the wait for the response headers minus the processing time the
- *   server reports. Ping is the median, jitter the standard deviation of those samples.
+ *   server reports. Ping is the median, jitter the mean difference between neighbouring samples.
  * - **Download / upload**: N parallel HTTP/1.1 connections (really parallel TCP streams, not one
- *   multiplexed HTTP/2 connection) stream without pauses into one byte counter. A phase ends when
+ *   multiplexed HTTP/2 connection) stream without pauses into one byte counter. Fast links get
+ *   extra connections during the warm-up. A phase ends when
  *   the speed is stable, or at the time or data limit of the [TestPlan]. [ThroughputRecorder] turns
  *   the counter into the result.
  * - **Latency under load**: pings on a connection of their own while a phase saturates the link.
@@ -81,6 +82,8 @@ class CloudflareSpeedTestEngine(
             val download = transferPhase(TestPhase.DOWNLOAD, plan, plan.downloadConnections, plan.maxDownloadBytes) { counter ->
                 downloadOne(plan.downloadChunkBytes, counter)
             }
+            // Let the queues along the way drain, or the upload starts with the download's backlog.
+            delay(SETTLE_MILLIS)
             val payload = Random.nextBytes(UPLOAD_PAYLOAD_BYTES)
             val upload = transferPhase(TestPhase.UPLOAD, plan, plan.uploadConnections, plan.maxUploadBytes) { counter ->
                 uploadOne(plan.uploadChunkBytes, counter, payload)
@@ -153,7 +156,7 @@ class CloudflareSpeedTestEngine(
             samples += ms
             send(SpeedTestEvent.LatencySample(ms, samples.size, plan.latencySamples))
         }
-        return Latency(Statistics.median(samples), Statistics.standardDeviation(samples))
+        return Latency(Statistics.median(samples), Statistics.jitter(samples))
     }
 
     /** Milliseconds until the response headers of a zero-byte download arrive. */
@@ -185,7 +188,7 @@ class CloudflareSpeedTestEngine(
         val lastFailure = AtomicReference<Throwable>()
         val throttled = AtomicBoolean()
 
-        val workers = List(connections) {
+        fun worker() =
             launch {
                 while (isActive && !throttled.get()) {
                     try {
@@ -202,7 +205,8 @@ class CloudflareSpeedTestEngine(
                     }
                 }
             }
-        }
+        val workers = MutableList(connections) { worker() }
+        var boosted = plan.boostConnections == 0
         // Pings while the link is saturated reveal bufferbloat.
         val loaded = Collections.synchronizedList(mutableListOf<Double>())
         val probes = launch {
@@ -242,6 +246,10 @@ class CloudflareSpeedTestEngine(
                 val live = meter.update(now, bytes)
                 series += live.toFloat()
                 val elapsed = recorder.elapsedNanos
+                if (!boosted && elapsed >= plan.warmUpMillis * NANOS_PER_MILLI / 3) {
+                    boosted = true
+                    if (live >= TestPlan.BOOST_ABOVE_MBPS) repeat(plan.boostConnections) { workers += worker() }
+                }
                 val progress = maxOf(elapsed.toFloat() / maxNanos, bytes.toFloat() / maxBytes).coerceIn(0f, 1f)
                 // Live values are lossy by design: drop one rather than stall the transfers.
                 trySend(SpeedTestEvent.Throughput(phase, live, progress))
@@ -362,6 +370,7 @@ class CloudflareSpeedTestEngine(
         /** Small enough that even a slow uplink moves the live reading smoothly. */
         private const val UPLOAD_WRITE_BYTES = 16 * 1024
         private const val UPLOAD_PAYLOAD_BYTES = 1024 * 1024
+        private const val SETTLE_MILLIS = 400L
         private const val MAX_RETRIES = 2
         private const val MAX_FAILED_TRANSFERS = 8
         private const val RETRY_DELAY_MILLIS = 150L
@@ -386,7 +395,7 @@ class CloudflareSpeedTestEngine(
         /** HTTP/1.1 on purpose: every request gets its own TCP connection, like a classic speed test. */
         fun createHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .protocols(listOf(Protocol.HTTP_1_1))
-            .connectionPool(ConnectionPool(8, 30, TimeUnit.SECONDS))
+            .connectionPool(ConnectionPool(12, 30, TimeUnit.SECONDS))
             .connectTimeout(8, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .writeTimeout(10, TimeUnit.SECONDS)

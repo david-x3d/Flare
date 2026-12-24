@@ -1,6 +1,18 @@
 package dev.flare.speedtest.ui
 
 import android.graphics.Bitmap
+import dev.flare.speedtest.ui.test.ResultStage
+import dev.flare.speedtest.ui.test.ResultAction
+import dev.flare.speedtest.domain.ColorTheme
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -24,7 +36,6 @@ import dev.flare.speedtest.domain.ThemeMode
 import dev.flare.speedtest.domain.TransferSample
 import dev.flare.speedtest.ui.history.HistoryScreen
 import dev.flare.speedtest.ui.history.HistoryUiState
-import dev.flare.speedtest.ui.history.RecordContent
 import dev.flare.speedtest.ui.settings.SettingsScreen
 import dev.flare.speedtest.ui.test.TestScreen
 import dev.flare.speedtest.ui.test.TestUiState
@@ -72,25 +83,40 @@ class ScreenSmokeTest {
         )
     }
 
-    private fun render(name: String, dark: Boolean = false, content: @Composable () -> Unit) {
+    private fun render(name: String, dark: Boolean = false, colors: ColorTheme = ColorTheme.LIME, content: @Composable () -> Unit) {
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            FlareTheme(themeMode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT, dynamicColor = false) {
+            FlareTheme(themeMode = if (dark) ThemeMode.DARK else ThemeMode.LIGHT, colorTheme = colors) {
                 Surface(color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxSize()) { Box { content() } }
             }
         }
         // Let the springs settle; infinite animations keep the clock busy, so advance by hand.
         compose.mainClock.advanceTimeBy(2_500)
+        capture(name)
+    }
+
+    private fun capture(name: String) {
         val bitmap = compose.onRoot().captureToImage().asAndroidBitmap()
         val file = File("build/screenshots/$name.png").apply { parentFile!!.mkdirs() }
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         assertTrue(file.length() > 1_000)
     }
 
-    private fun testScreen(state: TestUiState, twoPane: Boolean = false, last: SpeedTestRecord? = null) = @Composable {
-        TestScreen(
-            state = state, onStart = {}, onStop = {}, onReset = {}, onDismissError = {}, twoPane = twoPane, lastRecord = last,
-        )
+    private fun testScreen(state: TestUiState) = @Composable {
+        TestScreen(state, onStart = {}, onStop = {}, onReset = {}, onDismissError = {}, onHistory = {}, onSettings = {})
+    }
+
+    private fun result(open: String? = null, m: Measurement = measurement, unit: SpeedUnit = SpeedUnit.MBIT_PER_SECOND) = @Composable {
+        val action = ResultAction("Share", Icons.Rounded.Share) {}
+        ResultStage(m, NetworkType.WIFI, unit, onClose = {}, primary = action, secondary = action, initiallyOpen = open)
+    }
+
+    private fun history(records: List<SpeedTestRecord>) = @Composable {
+        HistoryScreen(HistoryUiState(loading = false, records = records), onBack = {}, onOpen = {}, onDelete = {}, onClear = {}, onRunTest = {})
+    }
+
+    private fun settings(colors: ColorTheme = ColorTheme.LIME) = @Composable {
+        SettingsScreen(AppSettings(colorTheme = colors), {}, {}, {}, {}, {}, {}, {}, {})
     }
 
     private val idle = TestUiState(networkType = NetworkType.WIFI)
@@ -107,67 +133,89 @@ class ScreenSmokeTest {
         phase = TestPhase.DONE, progress = 1f, uploadMbps = 96.4, uploadSeries = series(96.4), result = measurement,
     )
 
-    @Test fun testIdle() = render("test_idle", content = testScreen(idle, last = records().last()))
+    @Test fun ready() = render("ready", content = testScreen(idle))
 
-    @Test fun testIdleDark() = render(
-        "test_idle_dark", dark = true,
-        content = testScreen(idle.copy(networkType = NetworkType.CELLULAR, plan = TestPlan.DataSaver)),
-    )
+    @Test fun readyDark() = render("ready_dark", dark = true, content = testScreen(idle.copy(networkType = NetworkType.CELLULAR, plan = TestPlan.DataSaver)))
 
-    @Test fun testPing() = render("test_ping", content = testScreen(ping))
-
-    @Test fun testDownload() = render("test_download", content = testScreen(download))
-
-    @Test fun testDownloadDark() = render("test_download_dark", dark = true, content = testScreen(download))
-
-    @Test fun testUpload() = render("test_upload", content = testScreen(upload))
-
-    @Test fun testDone() = render("test_done", content = testScreen(done))
-
-    @Config(sdk = [35], qualifiers = "de-w360dp-h740dp-night-xxhdpi", fontScale = 1.3f)
-    @Test fun testDoneGermanLargeText() = render("test_done_de_large", dark = true, content = testScreen(done))
-
-    @Config(sdk = [35], qualifiers = "de-w360dp-h640dp-xxhdpi", fontScale = 1.3f)
-    @Test fun testDownloadGermanSmall() = render("test_download_de_small", content = testScreen(download))
-
-    @Test fun testError() = render(
-        "test_error",
-        content = testScreen(idle.copy(error = SpeedTestError.EndpointChanged("https://speed.cloudflare.com/__down", 404, null))),
-    )
+    @Test fun readyError() = render("ready_error", content = testScreen(idle.copy(error = SpeedTestError.EndpointChanged("https://speed.cloudflare.com/__down", 404, null))))
 
     @Config(sdk = [35], qualifiers = "w891dp-h411dp-land-xhdpi")
-    @Test fun testDownloadLandscape() = render("test_download_landscape", content = testScreen(download, twoPane = true))
+    @Test fun readyLandscape() = render("wide_ready", content = testScreen(idle))
+
+    @Config(sdk = [35], qualifiers = "de-w320dp-h568dp-xhdpi", fontScale = 1.5f)
+    @Test fun readySmallLargeText() = render("small_ready", content = testScreen(idle))
+
+    @Test fun runningPing() = render("running_ping", content = testScreen(ping))
+
+    @Test fun runningDownload() = render("running_download", content = testScreen(download))
+
+    @Test fun runningDownloadDark() = render("running_download_dark", dark = true, content = testScreen(download))
+
+    @Test fun runningGigabit() = render("running_gigabit", colors = ColorTheme.EMBER, content = testScreen(download.copy(liveMbps = 1284.0)))
+
+    @Test fun runningUpload() = render("running_upload", content = testScreen(upload))
 
     @Config(sdk = [35], qualifiers = "w891dp-h411dp-land-xhdpi")
-    @Test fun testIdleLandscape() = render("test_idle_landscape", content = testScreen(idle, twoPane = true))
+    @Test fun runningLandscape() = render("wide_running", content = testScreen(download))
+
+    @Test fun resultStack() = render("result", content = testScreen(done))
+
+    @Test fun resultDark() = render("result_dark", dark = true, colors = ColorTheme.OCEAN, content = testScreen(done))
+
+    @Test fun resultDownload() = render("result_open_download", content = result("DOWNLOAD"))
+
+    @Test fun resultUpload() = render("result_open_upload", content = result("UPLOAD"))
+
+    @Test fun resultPing() = render("result_open_ping", content = result("PING"))
+
+    @Test fun resultFromOlderVersion() = render("result_legacy", content = result(
+        "DOWNLOAD", unit = SpeedUnit.MBYTE_PER_SECOND,
+        m = TransferSample(0, 0, TestPhase.DOWNLOAD, 100_000, 99, mbps = 30.0, durationMs = 50.0).let { s ->
+            Measurement(12.0, 1.0, 1250.0, 0.42, samples = List(3) { s.copy(round = it) })
+        },
+    ))
 
     @Config(sdk = [35], qualifiers = "w1100dp-h760dp-mdpi")
-    @Test fun testDoneTwoPane() = render("test_done_two_pane", content = testScreen(done, twoPane = true))
+    @Test fun resultTablet() = render("wide_result", content = testScreen(done))
 
-    @Test fun history() = render("history", content = {
-        HistoryScreen(HistoryUiState(loading = false, records = records().reversed()), onDelete = {}, onClear = {}, twoPane = false)
-    })
+    @Config(sdk = [35], qualifiers = "w891dp-h411dp-land-xhdpi")
+    @Test fun resultLandscape() = render("wide_result_phone", content = testScreen(done))
 
-    @Test fun historyEmpty() = render("history_empty", content = {
-        HistoryScreen(HistoryUiState(loading = false), onDelete = {}, onClear = {}, twoPane = false)
-    })
+    @Config(sdk = [35], qualifiers = "w891dp-h411dp-land-xhdpi")
+    @Test fun resultLandscapeOpen() = render("wide_result_open", content = result("PING"))
 
-    @Test fun record() = render("record", dark = true, content = {
-        RecordContent(records().last(), SpeedUnit.MBIT_PER_SECOND, onDelete = {})
-    })
+    @Config(sdk = [35], qualifiers = "de-w320dp-h568dp-xhdpi", fontScale = 1.5f)
+    @Test fun resultSmallLargeText() = render("small_result", content = testScreen(done))
 
-    @Test fun recordFromOlderVersion() = render("record_legacy", content = {
-        val sample = TransferSample(0, 0, TestPhase.DOWNLOAD, 100_000, 99, mbps = 30.0, durationMs = 50.0)
-        val old = Measurement(12.0, 1.0, 250.0, 40.0, samples = List(3) { sample.copy(round = it) })
-        RecordContent(records().last().copy(measurement = old), SpeedUnit.MBYTE_PER_SECOND, onDelete = {})
-    })
+    @Config(sdk = [35], qualifiers = "de-w320dp-h568dp-xhdpi", fontScale = 1.5f)
+    @Test fun resultSmallOpen() = render("small_result_open", content = result("DOWNLOAD"))
 
-    @Test fun settings() = render("settings", dark = true, content = {
-        SettingsScreen(AppSettings(), {}, {}, {}, {}, {}, {}, {})
-    })
+    @Test fun tappingACardPopsItUp() {
+        compose.mainClock.autoAdvance = false
+        compose.setContent { FlareTheme(ThemeMode.LIGHT) { result()() } }
+        compose.mainClock.advanceTimeBy(2_500)
+        val frames = listOf(0L, 100L, 200L, 600L, 1_500L)
+        compose.onNodeWithText("Upload").performTouchInput { click(topCenter + Offset(0f, 60f)) }
+        frames.zipWithNext { a, b -> b - a }.forEachIndexed { i, step ->
+            compose.mainClock.advanceTimeBy(step)
+            capture("pop_$i")
+        }
+        compose.onNodeWithText("Peak").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Close details").performClick()
+        compose.mainClock.advanceTimeBy(2_500)
+        compose.onNodeWithText("Peak").assertDoesNotExist()
+    }
 
-    @Config(sdk = [35], qualifiers = "de-w360dp-h740dp-xxhdpi")
-    @Test fun settingsGerman() = render("settings_de", content = {
-        SettingsScreen(AppSettings(), {}, {}, {}, {}, {}, {}, {})
-    })
+    @Test fun historyPage() = render("history", content = history(records().reversed()))
+
+    @Test fun historyDark() = render("history_dark", dark = true, colors = ColorTheme.BERRY, content = history(records().reversed()))
+
+    @Test fun historyEmpty() = render("history_empty", content = history(emptyList()))
+
+    @Test fun settingsPage() = render("settings", content = settings())
+
+    @Test fun settingsDark() = render("settings_dark", dark = true, colors = ColorTheme.SUN, content = settings(ColorTheme.SUN))
+
+    @Config(sdk = [35], qualifiers = "de-w320dp-h568dp-xhdpi", fontScale = 1.3f)
+    @Test fun settingsSmallGerman() = render("small_settings", colors = ColorTheme.LAVENDER, content = settings(ColorTheme.LAVENDER))
 }

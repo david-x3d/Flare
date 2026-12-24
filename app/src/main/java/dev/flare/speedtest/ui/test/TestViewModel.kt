@@ -19,6 +19,7 @@ import dev.flare.speedtest.domain.TestPhase
 import dev.flare.speedtest.domain.TestPlan
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -103,7 +104,16 @@ class TestViewModel(
             val plan = TestPlan.forNetwork(networkType, settings.settings.first().saveMobileData)
             run.value = RunState(phase = TestPhase.PING)
             try {
-                engine.run(plan).collect { onEvent(it, networkType) }
+                coroutineScope {
+                    // Moving from Wi-Fi to mobile data halfway must not burn the Wi-Fi data budget there.
+                    val watcher = launch {
+                        network.networkType.collect {
+                            if (it != networkType && it != NetworkType.OFFLINE) throw SpeedTestException(SpeedTestError.NetworkChanged)
+                        }
+                    }
+                    engine.run(plan).collect { onEvent(it, networkType) }
+                    watcher.cancel()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SpeedTestException) {

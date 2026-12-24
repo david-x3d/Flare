@@ -38,15 +38,15 @@ class StatisticsTest {
     }
 
     @Test
-    fun `standard deviation is the population deviation`() {
-        // classic example: mean 5, variance 4, deviation 2
-        assertEquals(2.0, Statistics.standardDeviation(listOf(2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0)), 1e-12)
+    fun `jitter is the mean jump between neighbouring samples`() {
+        assertEquals(4.0, Statistics.jitter(listOf(10.0, 12.0, 6.0, 10.0)), 1e-12)
+        assertEquals(0.0, Statistics.jitter(List(10) { 20.0 }), 0.0)
+        assertEquals(0.0, Statistics.jitter(listOf(20.0)), 0.0)
     }
 
     @Test
-    fun `jitter is zero for constant latency and for fewer than two samples`() {
-        assertEquals(0.0, Statistics.standardDeviation(List(10) { 20.0 }), 0.0)
-        assertEquals(0.0, Statistics.standardDeviation(listOf(20.0)), 0.0)
-        assertEquals(0.0, Statistics.standardDeviation(emptyList()), 0.0)
+    fun `relative deviation compares the spread with the mean`() {
+        assertEquals(0.4, Statistics.relativeDeviation(listOf(2.0, 4.0, 4.0, 4.0, 5.0, 5.0, 7.0, 9.0)), 1e-12)
+        assertEquals(0.0, Statistics.relativeDeviation(listOf(0.0, 0.0)), 0.0)
     }
 }

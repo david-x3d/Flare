@@ -24,7 +24,7 @@ interface SettingsRepository {
     suspend fun setSaveMobileData(enabled: Boolean)
     suspend fun setUnit(unit: SpeedUnit)
     suspend fun setThemeMode(mode: ThemeMode)
-    suspend fun setDynamicColor(enabled: Boolean)
+    suspend fun setColorTheme(theme: ColorTheme)
     suspend fun setHaptics(enabled: Boolean)
 }
 

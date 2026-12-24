@@ -52,6 +52,16 @@ object Quality {
         else -> BloatGrade.F
     }
 
+    /** 0..100: how evenly data flowed once the connection was up to speed; null without a curve. */
+    fun stability(series: List<Float>): Int? {
+        if (series.size < 10) return null
+        val settled = series.drop(series.size / 4).map { it.toDouble() }
+        return (100 * (1 - Statistics.relativeDeviation(settled))).roundToInt().coerceIn(0, 100)
+    }
+
+    /** Seconds a transfer of [bytes] takes at [mbps]; null when nothing moves. */
+    fun secondsFor(bytes: Long, mbps: Double): Double? = if (mbps <= 0.0) null else bytes * 8 / (mbps * 1e6)
+
     fun isSuitable(useCase: UseCase, m: Measurement): Boolean = when (useCase) {
         UseCase.BROWSING -> m.downloadMbps >= 3 && m.pingMs < 300
         UseCase.STREAMING_HD -> m.downloadMbps >= 8

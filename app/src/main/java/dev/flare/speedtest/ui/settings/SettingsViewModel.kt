@@ -3,6 +3,7 @@ package dev.flare.speedtest.ui.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.flare.speedtest.domain.AppSettings
+import dev.flare.speedtest.domain.ColorTheme
 import dev.flare.speedtest.domain.SettingsRepository
 import dev.flare.speedtest.domain.SpeedUnit
 import dev.flare.speedtest.domain.ThemeMode
@@ -22,7 +23,7 @@ class SettingsViewModel(private val repository: SettingsRepository) : ViewModel(
     fun setSaveMobileData(enabled: Boolean) = launch { repository.setSaveMobileData(enabled) }
     fun setUnit(unit: SpeedUnit) = launch { repository.setUnit(unit) }
     fun setThemeMode(mode: ThemeMode) = launch { repository.setThemeMode(mode) }
-    fun setDynamicColor(enabled: Boolean) = launch { repository.setDynamicColor(enabled) }
+    fun setColorTheme(theme: ColorTheme) = launch { repository.setColorTheme(theme) }
     fun setHaptics(enabled: Boolean) = launch { repository.setHaptics(enabled) }
 
     private fun launch(block: suspend () -> Unit) {

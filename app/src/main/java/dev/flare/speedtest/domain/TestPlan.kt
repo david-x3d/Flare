@@ -13,6 +13,8 @@ data class TestPlan(
     val latencyBudgetMillis: Long,
     val downloadConnections: Int,
     val uploadConnections: Int,
+    /** Added during the warm-up when the link turns out faster than [BOOST_ABOVE_MBPS]; few streams cannot fill a gigabit line. */
+    val boostConnections: Int,
     /** Payload of a single request; connections keep requesting until the phase ends. */
     val downloadChunkBytes: Long,
     val uploadChunkBytes: Long,
@@ -34,6 +36,7 @@ data class TestPlan(
 
     companion object {
         const val MIN_LATENCY_SAMPLES = 5
+        const val BOOST_ABOVE_MBPS = 150.0
         private const val MB = 1_000_000L
 
         val Standard = TestPlan(
@@ -41,6 +44,7 @@ data class TestPlan(
             latencyBudgetMillis = 3_000,
             downloadConnections = 6,
             uploadConnections = 4,
+            boostConnections = 4,
             downloadChunkBytes = 25 * MB,
             uploadChunkBytes = 25 * MB,
             warmUpMillis = 1_500,
@@ -54,6 +58,7 @@ data class TestPlan(
         val DataSaver = Standard.copy(
             downloadConnections = 4,
             uploadConnections = 3,
+            boostConnections = 0,
             downloadChunkBytes = 10 * MB,
             uploadChunkBytes = 10 * MB,
             warmUpMillis = 1_000,

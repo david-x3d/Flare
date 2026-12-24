@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import dev.flare.speedtest.domain.AppSettings
+import dev.flare.speedtest.domain.ColorTheme
 import dev.flare.speedtest.domain.SettingsRepository
 import dev.flare.speedtest.domain.SpeedUnit
 import dev.flare.speedtest.domain.ThemeMode
@@ -22,7 +23,8 @@ class DataStoreSettingsRepository(private val store: DataStore<Preferences>) : S
             saveMobileData = prefs[SAVE_MOBILE_DATA] ?: defaults.saveMobileData,
             unit = prefs[UNIT].toEnum(defaults.unit),
             themeMode = prefs[THEME].toEnum(defaults.themeMode),
-            dynamicColor = prefs[DYNAMIC_COLOR] ?: defaults.dynamicColor,
+            // Flare 2 only knew a switch for the wallpaper colours.
+            colorTheme = prefs[COLOR_THEME].toEnum(if (prefs[LEGACY_DYNAMIC_COLOR] == true) ColorTheme.WALLPAPER else defaults.colorTheme),
             haptics = prefs[HAPTICS] ?: defaults.haptics,
         )
     }
@@ -32,7 +34,7 @@ class DataStoreSettingsRepository(private val store: DataStore<Preferences>) : S
     override suspend fun setSaveMobileData(enabled: Boolean) = write { it[SAVE_MOBILE_DATA] = enabled }
     override suspend fun setUnit(unit: SpeedUnit) = write { it[UNIT] = unit.name }
     override suspend fun setThemeMode(mode: ThemeMode) = write { it[THEME] = mode.name }
-    override suspend fun setDynamicColor(enabled: Boolean) = write { it[DYNAMIC_COLOR] = enabled }
+    override suspend fun setColorTheme(theme: ColorTheme) = write { it[COLOR_THEME] = theme.name }
     override suspend fun setHaptics(enabled: Boolean) = write { it[HAPTICS] = enabled }
 
     private suspend fun write(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
@@ -48,7 +50,8 @@ class DataStoreSettingsRepository(private val store: DataStore<Preferences>) : S
         val SAVE_MOBILE_DATA = booleanPreferencesKey("save_mobile_data")
         val UNIT = stringPreferencesKey("unit")
         val THEME = stringPreferencesKey("theme_mode")
-        val DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
+        val COLOR_THEME = stringPreferencesKey("color_theme")
+        val LEGACY_DYNAMIC_COLOR = booleanPreferencesKey("dynamic_color")
         val HAPTICS = booleanPreferencesKey("haptics")
     }
 }

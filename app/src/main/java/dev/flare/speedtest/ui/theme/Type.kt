@@ -24,7 +24,10 @@ private fun flexFamily(width: Float) = FontFamily(
 val FlexFamily = flexFamily(width = 100f)
 
 /** The same font drawn wider, for the numbers that matter. */
-private val WideFamily = flexFamily(width = 118f)
+private val WideFamily = flexFamily(width = 112f)
+
+/** Headlines that own the screen. Sized in dp by their callers: at this size a bigger system font no longer helps. */
+val BigStyle = TextStyle(fontFamily = WideFamily, fontWeight = FontWeight.Black)
 
 /** Big readings. Tabular figures keep live numbers from jittering sideways while they change. */
 val NumberStyle = TextStyle(fontFamily = WideFamily, fontWeight = FontWeight.ExtraBold, fontFeatureSettings = "tnum")

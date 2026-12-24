@@ -40,6 +40,7 @@ class CloudflareSpeedTestEngineTest {
         latencyBudgetMillis = 3_000,
         downloadConnections = 3,
         uploadConnections = 2,
+        boostConnections = 2,
         downloadChunkBytes = 500_000,
         uploadChunkBytes = 500_000,
         warmUpMillis = 100,

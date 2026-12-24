@@ -1,5 +1,6 @@
 package dev.flare.speedtest.domain
 
+import kotlin.math.abs
 import kotlin.math.sqrt
 
 /** Pure maths behind the speed test; kept free of Android and networking so it is easy to test. */
@@ -28,11 +29,13 @@ object Statistics {
 
     fun mean(values: List<Double>): Double = if (values.isEmpty()) 0.0 else values.sum() / values.size
 
-    /** Population standard deviation, used as jitter. Fewer than two values yield 0. */
-    fun standardDeviation(values: List<Double>): Double {
-        if (values.size < 2) return 0.0
+    /** Mean difference between neighbouring samples: how much the ping jumps from one packet to the next. */
+    fun jitter(samples: List<Double>): Double = mean(samples.zipWithNext { a, b -> abs(a - b) })
+
+    /** Spread around the mean as a share of it; 0 is perfectly even. */
+    fun relativeDeviation(values: List<Double>): Double {
         val mean = mean(values)
-        val variance = values.sumOf { (it - mean) * (it - mean) } / values.size
-        return sqrt(variance)
+        if (values.size < 2 || mean <= 0.0) return 0.0
+        return sqrt(values.sumOf { (it - mean) * (it - mean) } / values.size) / mean
     }
 }
