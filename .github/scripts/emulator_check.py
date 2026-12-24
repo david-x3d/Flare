@@ -63,14 +63,27 @@ def wait_for(label, seconds=20):
     raise SystemExit(f"'{label}' did not appear within {seconds} s; on screen: {on_screen}")
 
 
+def settled(label):
+    """Position of [label] once it has stopped moving; buttons spring into place."""
+    pos = wait_for(label)
+    for _ in range(10):
+        time.sleep(0.5)
+        again = wait_for(label)
+        if again == pos:
+            return pos
+        print(f"'{label}' still moving: {pos} -> {again}")
+        pos = again
+    raise SystemExit(f"'{label}' never comes to rest")
+
+
 def tap(label):
-    x, y = wait_for(label)
+    x, y = settled(label)
     shell(f"input tap {x} {y}")
 
 
 def record(name, label, seconds=5):
     """Taps [label] with animations slowed down and turns the recording into a sheet of frames."""
-    x, y = wait_for(label)
+    x, y = settled(label)
     shell("settings put global animator_duration_scale 4")
     time.sleep(1)
     rec = subprocess.Popen(["adb", "shell", f"screenrecord --time-limit {seconds + 1} --bit-rate 12000000 /sdcard/{name}.mp4"])
@@ -93,6 +106,11 @@ shell(f"cmd locale set-app-locales {package} --locales de")
 # 360 dp wide, like many phones.
 shell("wm size 1080x2340; wm density 480")
 shell("logcat -c")
+# A freshly booted emulator needs a moment until its network works.
+for _ in range(60):
+    if "VALIDATED" in shell("dumpsys connectivity | grep NetworkAgentInfo", check=False):
+        break
+    time.sleep(1)
 
 shell(f"monkey -p {package} -c android.intent.category.LAUNCHER 1")
 start = time.time()
@@ -102,7 +120,8 @@ shot("1_start")
 
 for run in (1, 2):
     tap("Speedtest starten" if run == 1 else "Noch mal")
-    time.sleep(7)
+    wait_for("Stopp", 8)
+    time.sleep(5)
     shot(f"2_running_{run}")
     wait_for("Noch mal", 60)
     time.sleep(2)
