@@ -229,6 +229,8 @@ class CloudflareSpeedTestEngine(
                     }
                 }
             }
+        // Before the first connection starts: a tiny limit can be used up within a millisecond.
+        val waitingSince = System.nanoTime()
         val workers = MutableList(connections) { worker() }
         var boosted = plan.boostConnections == 0
         // Pings while the link is saturated reveal bufferbloat.
@@ -252,7 +254,6 @@ class CloudflareSpeedTestEngine(
         val meter = LiveSpeedMeter()
         val series = ArrayList<Float>()
         val maxNanos = plan.maxPhaseMillis * NANOS_PER_MILLI
-        val waitingSince = System.nanoTime()
         var lastEmpty = waitingSince
         try {
             while (true) {
