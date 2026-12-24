@@ -1,158 +1,182 @@
 package dev.flare.speedtest.ui.history
 
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ShowChart
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.FileDownload
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.LoadingIndicator
-import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
-import androidx.compose.material3.Surface
+import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.rememberSwipeToDismissBoxState
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.flare.speedtest.R
 import dev.flare.speedtest.domain.NetworkType
 import dev.flare.speedtest.domain.SpeedTestRecord
 import dev.flare.speedtest.domain.SpeedUnit
 import dev.flare.speedtest.domain.historyCsv
-import dev.flare.speedtest.ui.components.FlareCard
-import dev.flare.speedtest.ui.components.IconDisc
-import dev.flare.speedtest.ui.components.SectionLabel
+import dev.flare.speedtest.ui.components.ChoiceOption
+import dev.flare.speedtest.ui.components.ConnectedChoice
+import dev.flare.speedtest.ui.components.SectionTitle
+import dev.flare.speedtest.ui.components.ShapeIcon
+import dev.flare.speedtest.ui.components.StageButton
+import dev.flare.speedtest.ui.components.SystemBars
 import dev.flare.speedtest.ui.components.formatMillis
 import dev.flare.speedtest.ui.components.formatSpeed
 import dev.flare.speedtest.ui.components.icon
 import dev.flare.speedtest.ui.components.label
+import dev.flare.speedtest.ui.components.rememberCsvExport
+import dev.flare.speedtest.ui.test.Metric
+import dev.flare.speedtest.ui.test.asText
+import dev.flare.speedtest.ui.theme.BigStyle
 import dev.flare.speedtest.ui.theme.Flare
 import dev.flare.speedtest.ui.theme.NumberStyle
-import java.io.IOException
+import dev.flare.speedtest.ui.theme.Stage
 import java.text.DateFormat
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import java.util.Date
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 enum class Period(val days: Long?) { WEEK(7), MONTH(30), ALL(null) }
+
+private val PageWidth = 640.dp
+private const val MAX_BARS = 24
 
 @Composable
 fun HistoryScreen(
     state: HistoryUiState,
+    onBack: () -> Unit,
+    onOpen: (SpeedTestRecord) -> Unit,
     onDelete: (SpeedTestRecord) -> Unit,
     onClear: () -> Unit,
-    twoPane: Boolean,
-    bottomPadding: Dp,
+    onRunTest: () -> Unit,
     modifier: Modifier = Modifier,
-    onOpen: (SpeedTestRecord) -> Unit = {},
-    onRunTest: () -> Unit = {},
 ) {
+    val palette = Flare.palette
     var confirmClear by remember { mutableStateOf(false) }
     var period by rememberSaveable { mutableStateOf(Period.ALL) }
     var network by rememberSaveable { mutableStateOf<NetworkType?>(null) }
-    val now = System.currentTimeMillis()
-    val visible = remember(state.records, period, network) {
-        val days = period.days
-        val type = network
-        state.records.filter { r ->
-            (type == null || r.networkType == type) &&
-                (days == null || now - r.timestampMillis <= days * 86_400_000L)
-        }
+    var metric by rememberSaveable { mutableStateOf(Metric.DOWNLOAD) }
+    val types = remember(state.records) { state.records.map { it.networkType }.distinct().sortedBy { it.ordinal } }
+    // The filter may outlive the last test of its network type.
+    val activeNetwork = network?.takeIf { it in types }
+    val visible = remember(state.records, period, activeNetwork) {
+        val oldest = period.days?.let { System.currentTimeMillis() - it * 86_400_000L } ?: 0L
+        state.records.filter { it.timestampMillis >= oldest && (activeNetwork == null || it.networkType == activeNetwork) }
     }
     val exportCsv = rememberCsvExport()
 
-    Column(modifier.fillMaxSize().windowInsetsPadding(WindowInsets.statusBars)) {
+    if (!state.loading && state.records.isEmpty()) {
+        EmptyHistory(onBack, onRunTest, modifier)
+        return
+    }
+
+    val target = palette.stage(
+        when (metric) {
+            Metric.DOWNLOAD -> palette.download
+            Metric.UPLOAD -> palette.upload
+            Metric.PING -> palette.ping
+        },
+    )
+    val effects = MaterialTheme.motionScheme.defaultEffectsSpec<Color>()
+    val back by animateColorAsState(target.back, effects, label = "back")
+    val front by animateColorAsState(target.front, effects, label = "front")
+    val stage = Stage(back, front)
+    SystemBars(stage.back, MaterialTheme.colorScheme.surface)
+
+    // Opaque, or the start screen shows through while this page slides in.
+    Column(modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
+        // The bar stays put while the coloured block below it scrolls away.
         Row(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
+            Modifier.fillMaxWidth().background(stage.back).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Top)).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Text(stringResource(R.string.history_title), style = MaterialTheme.typography.headlineMedium, modifier = Modifier.weight(1f))
-            if (state.records.isNotEmpty()) {
-                IconButton(onClick = { exportCsv(visible) }) {
-                    Icon(Icons.Rounded.FileDownload, contentDescription = stringResource(R.string.history_export))
-                }
-                IconButton(onClick = { confirmClear = true }) {
-                    Icon(Icons.Rounded.DeleteSweep, contentDescription = stringResource(R.string.history_clear_all))
-                }
+            StageButton(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.action_back), stage.shade, stage.front, onClick = onBack)
+            Text(stringResource(R.string.history_title), style = MaterialTheme.typography.titleLargeEmphasized, color = stage.front, modifier = Modifier.weight(1f).padding(start = 6.dp))
+            StageButton(Icons.Rounded.FileDownload, stringResource(R.string.history_export), stage.shade, stage.front, enabled = visible.isNotEmpty()) {
+                exportCsv("flare-results-${LocalDate.now()}.csv") { historyCsv(visible) }
             }
+            StageButton(Icons.Rounded.DeleteSweep, stringResource(R.string.history_clear_all), stage.shade, stage.front, enabled = visible.isNotEmpty()) { confirmClear = true }
         }
-
-        val padding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = bottomPadding)
-        when {
-            state.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                LoadingIndicator(modifier = Modifier.size(64.dp))
-            }
-
-            state.records.isEmpty() -> EmptyHistory(onRunTest, Modifier.fillMaxSize())
-
-            twoPane -> Row(Modifier.fillMaxSize().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                LazyColumn(Modifier.weight(1f), contentPadding = padding, verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    item { Filters(state.records, period, { period = it }, network, { network = it }) }
-                    item { StatsCard(visible, state.unit) }
-                    if (visible.isNotEmpty()) item { TrendCard(visible, state.unit) }
-                }
-                RecordList(visible, state.unit, onOpen, onDelete, padding, Modifier.weight(1f))
-            }
-
-            else -> RecordList(visible, state.unit, onOpen, onDelete, padding, Modifier.fillMaxSize()) {
-                item(key = "filters") { Filters(state.records, period, { period = it }, network, { network = it }) }
-                item(key = "stats") { StatsCard(visible, state.unit) }
-                if (visible.isNotEmpty()) item(key = "trend") { TrendCard(visible, state.unit) }
+        if (state.loading) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator(Modifier.size(64.dp)) }
+        } else {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 24.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
+            ) {
+                item(key = "overview") { Overview(visible, state.unit, metric, { metric = it }, stage, onOpen) }
+                item(key = "filters") { Filters(types, period, { period = it }, activeNetwork, { network = it }, Modifier.widthIn(max = PageWidth)) }
+                records(visible, state.unit, onOpen, onDelete)
             }
         }
     }
@@ -164,287 +188,229 @@ fun HistoryScreen(
             title = { Text(stringResource(R.string.history_clear_title)) },
             text = { Text(stringResource(R.string.history_clear_message)) },
             confirmButton = {
-                TextButton(onClick = { onClear(); confirmClear = false }) { Text(stringResource(R.string.action_delete)) }
+                Button(
+                    onClick = { onClear(); confirmClear = false },
+                    shapes = ButtonDefaults.shapes(),
+                    colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.error, MaterialTheme.colorScheme.onError),
+                ) { Text(stringResource(R.string.action_delete)) }
             },
             dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(stringResource(R.string.action_cancel)) } },
         )
     }
 }
 
+/** The average as one big number and the latest tests as bars; tapping a bar opens its test. */
 @Composable
-private fun rememberCsvExport(): (List<SpeedTestRecord>) -> Unit {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val failed = stringResource(R.string.export_failed)
-    var pending by rememberSaveable { mutableStateOf("") }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
-        if (uri != null) {
-            val csv = pending
-            scope.launch {
-                try {
-                    withContext(Dispatchers.IO) {
-                        val stream = context.contentResolver.openOutputStream(uri) ?: throw IOException("No output stream")
-                        stream.bufferedWriter(Charsets.UTF_8).use { it.write(csv) }
-                    }
-                } catch (_: IOException) {
-                    Toast.makeText(context, failed, Toast.LENGTH_LONG).show()
-                } catch (_: SecurityException) {
-                    Toast.makeText(context, failed, Toast.LENGTH_LONG).show()
-                }
-            }
-        }
+private fun Overview(records: List<SpeedTestRecord>, unit: SpeedUnit, metric: Metric, onMetric: (Metric) -> Unit, stage: Stage, onOpen: (SpeedTestRecord) -> Unit) {
+    fun valueOf(record: SpeedTestRecord) = when (metric) {
+        Metric.DOWNLOAD -> unit.fromMbps(record.measurement.downloadMbps)
+        Metric.UPLOAD -> unit.fromMbps(record.measurement.uploadMbps)
+        Metric.PING -> record.measurement.pingMs
     }
-    return { records ->
-        pending = historyCsv(records)
-        launcher.launch("flare-results-${System.currentTimeMillis()}.csv")
-    }
-}
+    fun format(value: Double) = if (metric == Metric.PING) formatMillis(value) else formatSpeed(value)
+    val unitText = if (metric == Metric.PING) stringResource(R.string.unit_ms) else unit.label()
+    val latest = remember(records) { records.take(MAX_BARS).reversed() }
 
-private sealed interface ListRow {
-    data class Header(val day: LocalDate) : ListRow
-    data class Item(val record: SpeedTestRecord) : ListRow
-}
-
-@Composable
-private fun RecordList(
-    records: List<SpeedTestRecord>,
-    unit: SpeedUnit,
-    onOpen: (SpeedTestRecord) -> Unit,
-    onDelete: (SpeedTestRecord) -> Unit,
-    padding: PaddingValues,
-    modifier: Modifier,
-    header: androidx.compose.foundation.lazy.LazyListScope.() -> Unit = {},
-) {
-    val zone = remember { ZoneId.systemDefault() }
-    val rows = remember(records) {
-        buildList {
-            var day: LocalDate? = null
-            records.forEach { r ->
-                val d = Instant.ofEpochMilli(r.timestampMillis).atZone(zone).toLocalDate()
-                if (d != day) {
-                    add(ListRow.Header(d))
-                    day = d
-                }
-                add(ListRow.Item(r))
-            }
-        }
-    }
-    LazyColumn(modifier, contentPadding = padding, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        header()
-        if (records.isEmpty()) {
-            item(key = "none") {
+    Box(
+        Modifier.fillMaxWidth().background(stage.back, RoundedCornerShape(bottomStart = 44.dp, bottomEnd = 44.dp)).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        Column(Modifier.widthIn(max = PageWidth).padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 24.dp)) {
+            ConnectedChoice(
+                Metric.entries.map { ChoiceOption(it, stringResource(it.label)) }, metric, onMetric,
+                colors = ToggleButtonDefaults.colors(
+                    containerColor = stage.shade, contentColor = stage.front, checkedContainerColor = stage.front, checkedContentColor = stage.back,
+                ),
+            )
+            Spacer(Modifier.height(20.dp))
+            Text(stringResource(R.string.stats_average), style = MaterialTheme.typography.titleMedium, color = stage.front)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.semantics(mergeDescendants = true) {}) {
                 Text(
-                    stringResource(R.string.history_no_matches),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(24.dp),
+                    if (records.isEmpty()) "–" else format(records.map(::valueOf).average()),
+                    style = NumberStyle.copy(fontSize = 84.dp.asText(), lineHeight = 88.dp.asText(), letterSpacing = (-2.5).dp.asText()),
+                    color = stage.front, maxLines = 1, softWrap = false, modifier = Modifier.alignByBaseline(),
+                )
+                Text(unitText, style = BigStyle.copy(fontSize = 22.dp.asText()), color = stage.front, modifier = Modifier.alignByBaseline())
+            }
+            if (records.isNotEmpty()) {
+                val values = records.map(::valueOf)
+                val best = if (metric == Metric.PING) values.min() else values.max()
+                Text(
+                    stringResource(R.string.stats_summary, pluralStringResource(R.plurals.tests_count, records.size, records.size), format(best), unitText),
+                    style = MaterialTheme.typography.titleSmall, color = stage.front,
                 )
             }
-        } else {
-            item(key = "hint") {
-                Text(stringResource(R.string.history_hint), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        items(rows, key = { row -> if (row is ListRow.Item) row.record.id else "day-${(row as ListRow.Header).day}" }) { row ->
-            when (row) {
-                is ListRow.Header -> DayHeader(row.day, Modifier.animateItem())
-                is ListRow.Item -> SwipeRow(row.record, unit, onOpen, onDelete, Modifier.animateItem())
+            if (latest.size > 1) {
+                Spacer(Modifier.height(20.dp))
+                Bars(latest.map(::valueOf), stage, metric) { onOpen(latest[it]) }
             }
         }
     }
 }
 
 @Composable
-private fun DayHeader(day: LocalDate, modifier: Modifier) {
-    val today = LocalDate.now()
-    val text = when (day) {
-        today -> stringResource(R.string.day_today)
-        today.minusDays(1) -> stringResource(R.string.day_yesterday)
-        else -> remember(day) {
-            DateFormat.getDateInstance(DateFormat.FULL).format(Date.from(day.atStartOfDay(ZoneId.systemDefault()).toInstant()))
-        }
+private fun Bars(values: List<Double>, stage: Stage, key: Any, onClick: (Int) -> Unit) {
+    val grow = remember { Animatable(0f) }
+    val spec = MaterialTheme.motionScheme.slowSpatialSpec<Float>()
+    LaunchedEffect(key, values.size) {
+        grow.snapTo(0f)
+        grow.animateTo(1f, spec)
     }
-    SectionLabel(text, modifier.padding(top = 8.dp, start = 4.dp))
-}
-
-@Composable
-private fun SwipeRow(record: SpeedTestRecord, unit: SpeedUnit, onOpen: (SpeedTestRecord) -> Unit, onDelete: (SpeedTestRecord) -> Unit, modifier: Modifier) {
-    val dismiss = rememberSwipeToDismissBoxState()
-    SwipeToDismissBox(
-        state = dismiss,
-        modifier = modifier,
-        enableDismissFromStartToEnd = false,
-        onDismiss = { onDelete(record) },
-        backgroundContent = {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(MaterialTheme.colorScheme.errorContainer)
-                    .padding(horizontal = 24.dp),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                Icon(Icons.Rounded.Delete, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
-            }
+    val max = values.max().coerceAtLeast(0.001)
+    // The list below offers the same tests to screen readers.
+    Canvas(
+        Modifier.fillMaxWidth().height(128.dp).clearAndSetSemantics {}.pointerInput(values) {
+            detectTapGestures { onClick((it.x / size.width * values.size).toInt().coerceIn(values.indices)) }
         },
     ) {
-        RecordRow(record, unit) { onOpen(record) }
-    }
-}
-
-@Composable
-private fun RecordRow(record: SpeedTestRecord, unit: SpeedUnit, onClick: () -> Unit) {
-    val palette = Flare.palette
-    val colors = MaterialTheme.colorScheme
-    val m = record.measurement
-    val time = remember(record.timestampMillis) { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(record.timestampMillis)) }
-    val subtitle = m.info?.isp ?: record.networkType.label()
-    Surface(onClick = onClick, shape = RoundedCornerShape(22.dp), color = colors.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.padding(horizontal = 14.dp, vertical = 12.dp).semantics(mergeDescendants = true) {},
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            IconDisc(record.networkType.icon(), colors.primary, size = 40.dp)
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(time, style = MaterialTheme.typography.titleSmall)
-                    if (m.samples.isNotEmpty()) {
-                        Text(
-                            stringResource(R.string.mode_full),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colors.onTertiaryContainer,
-                            modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(colors.tertiaryContainer).padding(horizontal = 6.dp, vertical = 1.dp),
-                        )
-                    }
-                }
-                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Speed(Icons.Rounded.ArrowDownward, palette.download, formatSpeed(unit.fromMbps(m.downloadMbps)))
-                    Speed(Icons.Rounded.ArrowUpward, palette.upload, formatSpeed(unit.fromMbps(m.uploadMbps)))
-                }
-                Text(
-                    "${unit.label()} · ${formatMillis(m.pingMs)} ${stringResource(R.string.unit_ms)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.onSurfaceVariant,
-                )
-            }
+        val slot = size.width / values.size
+        val width = minOf(slot * 0.74f, 40.dp.toPx())
+        values.forEachIndexed { i, value ->
+            val height = (size.height * (value / max).toFloat() * grow.value).coerceIn(width, size.height)
+            val color = if (i == values.lastIndex) stage.front else lerp(stage.back, stage.front, 0.55f)
+            drawRoundRect(color, Offset(slot * i + (slot - width) / 2, size.height - height), Size(width, height), CornerRadius(width / 2))
         }
     }
 }
 
 @Composable
-private fun Speed(icon: androidx.compose.ui.graphics.vector.ImageVector, color: androidx.compose.ui.graphics.Color, value: String) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
-        Text(value, style = MaterialTheme.typography.titleMedium.merge(NumberStyle))
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
 private fun Filters(
-    all: List<SpeedTestRecord>,
+    types: List<NetworkType>,
     period: Period,
     onPeriod: (Period) -> Unit,
     network: NetworkType?,
     onNetwork: (NetworkType?) -> Unit,
+    modifier: Modifier,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            Period.entries.forEachIndexed { index, option ->
-                SegmentedButton(
-                    selected = period == option,
-                    onClick = { onPeriod(option) },
-                    shape = SegmentedButtonDefaults.itemShape(index, Period.entries.size),
-                    label = {
-                        Text(
-                            stringResource(
-                                when (option) {
-                                    Period.WEEK -> R.string.period_7d
-                                    Period.MONTH -> R.string.period_30d
-                                    Period.ALL -> R.string.period_all
-                                },
-                            ),
-                            maxLines = 1,
-                        )
-                    },
+    Row(
+        modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Period.entries.forEach {
+            FilterChip(
+                selected = it == period, onClick = { onPeriod(it) },
+                label = { Text(stringResource(when (it) { Period.WEEK -> R.string.period_7d; Period.MONTH -> R.string.period_30d; Period.ALL -> R.string.period_all })) },
+            )
+        }
+        if (types.size > 1) {
+            Spacer(Modifier.size(4.dp))
+            types.forEach { type ->
+                FilterChip(
+                    selected = network == type,
+                    onClick = { onNetwork(if (network == type) null else type) },
+                    label = { Text(type.label()) },
+                    leadingIcon = { Icon(type.icon(), contentDescription = null, modifier = Modifier.size(18.dp)) },
                 )
             }
         }
-        val types = remember(all) { all.map { it.networkType }.distinct().sortedBy { it.ordinal } }
-        if (types.size > 1) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = network == null, onClick = { onNetwork(null) }, label = { Text(stringResource(R.string.filter_all)) })
-                types.forEach { type ->
-                    FilterChip(
-                        selected = network == type,
-                        onClick = { onNetwork(if (network == type) null else type) },
-                        label = { Text(type.label()) },
-                        leadingIcon = { Icon(type.icon(), contentDescription = null, modifier = Modifier.size(16.dp)) },
+    }
+}
+
+/** Tests grouped by day; each day is one segmented list. */
+private fun LazyListScope.records(records: List<SpeedTestRecord>, unit: SpeedUnit, onOpen: (SpeedTestRecord) -> Unit, onDelete: (SpeedTestRecord) -> Unit) {
+    val page = Modifier.widthIn(max = PageWidth).padding(horizontal = 16.dp)
+    if (records.isEmpty()) {
+        item(key = "none") {
+            Text(
+                stringResource(R.string.history_no_matches),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = page.fillMaxWidth().padding(32.dp),
+            )
+        }
+        return
+    }
+    val zone = ZoneId.systemDefault()
+    records.groupBy { Instant.ofEpochMilli(it.timestampMillis).atZone(zone).toLocalDate() }.forEach { (day, group) ->
+        item(key = "day-$day") { SectionTitle(dayLabel(day), Modifier.animateItem().then(page).fillMaxWidth()) }
+        items(group.size, key = { group[it].id }) { index ->
+            RecordItem(group[index], unit, index, group.size, onOpen, onDelete, Modifier.animateItem().then(page))
+        }
+    }
+}
+
+@Composable
+private fun dayLabel(day: LocalDate): String {
+    val today = LocalDate.now()
+    return when (day) {
+        today -> stringResource(R.string.day_today)
+        today.minusDays(1) -> stringResource(R.string.day_yesterday)
+        else -> remember(day) { day.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)) }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RecordItem(
+    record: SpeedTestRecord,
+    unit: SpeedUnit,
+    index: Int,
+    count: Int,
+    onOpen: (SpeedTestRecord) -> Unit,
+    onDelete: (SpeedTestRecord) -> Unit,
+    modifier: Modifier,
+) {
+    val colors = MaterialTheme.colorScheme
+    val m = record.measurement
+    val time = remember(record.timestampMillis) { DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(record.timestampMillis)) }
+    val shapes = ListItemDefaults.segmentedShapes(index, count)
+    val deleteLabel = stringResource(R.string.action_delete)
+    SwipeToDismissBox(
+        state = rememberSwipeToDismissBoxState(),
+        modifier = modifier,
+        enableDismissFromStartToEnd = false,
+        onDismiss = { onDelete(record) },
+        backgroundContent = {
+            Box(Modifier.fillMaxSize().background(colors.errorContainer, shapes.shape).padding(horizontal = 24.dp), contentAlignment = Alignment.CenterEnd) {
+                Icon(Icons.Rounded.Delete, contentDescription = null, tint = colors.onErrorContainer)
+            }
+        },
+    ) {
+        SegmentedListItem(
+            onClick = { onOpen(record) },
+            shapes = shapes,
+            // Swiping is invisible to screen readers, so offer the same as an action.
+            modifier = Modifier.semantics { customActions = listOf(CustomAccessibilityAction(deleteLabel) { onDelete(record); true }) },
+            colors = ListItemDefaults.segmentedColors(containerColor = colors.surfaceContainer),
+            leadingContent = { ShapeIcon(record.networkType.icon(), colors.primaryContainer, colors.onPrimaryContainer) },
+            supportingContent = { Text(m.info?.isp ?: record.networkType.label(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            trailingContent = {
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(formatSpeed(unit.fromMbps(m.downloadMbps)), style = NumberStyle.copy(fontSize = 26.dp.asText(), lineHeight = 30.dp.asText()), color = colors.onSurface)
+                    Text(
+                        "↑ ${formatSpeed(unit.fromMbps(m.uploadMbps))} · ${formatMillis(m.pingMs)} ${stringResource(R.string.unit_ms)}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant,
                     )
                 }
-            }
-        }
+            },
+        ) { Text(time, style = MaterialTheme.typography.titleMedium) }
     }
 }
 
 @Composable
-private fun StatsCard(records: List<SpeedTestRecord>, unit: SpeedUnit) {
-    if (records.isEmpty()) return
-    val palette = Flare.palette
-    val ms = records.map { it.measurement }
-    FlareCard {
-        SectionLabel(pluralStringResource(R.plurals.tests_count, records.size, records.size) + " · " + stringResource(R.string.stats_average))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Stat(stringResource(R.string.metric_download), formatSpeed(unit.fromMbps(ms.map { it.downloadMbps }.average())), unit.label(), palette.download, Modifier.weight(1f))
-            Stat(stringResource(R.string.metric_upload), formatSpeed(unit.fromMbps(ms.map { it.uploadMbps }.average())), unit.label(), palette.upload, Modifier.weight(1f))
-            Stat(stringResource(R.string.metric_ping), formatMillis(ms.map { it.pingMs }.average()), stringResource(R.string.unit_ms), palette.latency, Modifier.weight(0.8f))
-        }
+private fun EmptyHistory(onBack: () -> Unit, onRunTest: () -> Unit, modifier: Modifier) {
+    val stage = Flare.palette.run { stage(upload) }
+    SystemBars(stage.back, stage.back)
+    Column(modifier.fillMaxSize().background(stage.back).windowInsetsPadding(WindowInsets.safeDrawing).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        StageButton(Icons.AutoMirrored.Rounded.ArrowBack, stringResource(R.string.action_back), stage.shade, stage.front, onClick = onBack)
+        Spacer(Modifier.weight(1f))
         Text(
-            stringResource(R.string.stats_best, formatSpeed(unit.fromMbps(ms.maxOf { it.downloadMbps })), unit.label()),
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            stringResource(R.string.history_empty_title),
+            style = BigStyle.copy(fontSize = 52.dp.asText(), lineHeight = 54.dp.asText()),
+            color = stage.front, modifier = Modifier.padding(horizontal = 4.dp),
         )
-    }
-}
-
-@Composable
-private fun Stat(label: String, value: String, unit: String, color: androidx.compose.ui.graphics.Color, modifier: Modifier) {
-    Column(modifier.semantics(mergeDescendants = true) {}) {
-        Text(label, style = MaterialTheme.typography.labelSmall, color = color)
-        Text(value, style = MaterialTheme.typography.headlineSmall.merge(NumberStyle), maxLines = 1)
-        Text(unit, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun EmptyHistory(onRunTest: () -> Unit, modifier: Modifier = Modifier) {
-    Column(
-        modifier = modifier.padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
-    ) {
-        Box(
-            modifier = Modifier.size(120.dp).clip(MaterialShapes.Cookie12Sided.toShape()).background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Icons.AutoMirrored.Rounded.ShowChart, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(52.dp))
-        }
-        Text(stringResource(R.string.history_empty_title), style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
         Text(
-            stringResource(R.string.history_empty_body),
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.widthIn(max = 360.dp),
+            stringResource(R.string.history_empty_body), style = MaterialTheme.typography.titleMedium, color = stage.front,
+            modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 12.dp, bottom = 20.dp),
         )
-        Button(onClick = onRunTest) {
-            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-            Text(stringResource(R.string.history_empty_action), modifier = Modifier.padding(start = 8.dp))
-        }
+        val height = ButtonDefaults.LargeContainerHeight
+        Button(
+            onClick = onRunTest,
+            shapes = ButtonDefaults.shapesFor(height),
+            colors = ButtonDefaults.buttonColors(stage.front, stage.back),
+            modifier = Modifier.padding(bottom = 4.dp).widthIn(max = 480.dp).fillMaxWidth().height(height),
+        ) { Text(stringResource(R.string.history_empty_action), style = BigStyle.copy(fontSize = 26.dp.asText()), maxLines = 1) }
     }
 }

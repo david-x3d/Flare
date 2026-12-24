@@ -27,3 +27,8 @@ internal fun decodeSamples(json: String): List<TransferSample> = runCatching {
             (0 until loaded.length()).map { loaded.getDouble(it) }, o.getString("status"))
     }
 }.getOrDefault(emptyList())
+
+/** Speed curves are plain numbers, so a comma-separated list is all they need. */
+internal fun encodeSeries(series: List<Float>): String = series.joinToString(",") { it.toString() }
+
+internal fun decodeSeries(text: String): List<Float> = text.split(',').mapNotNull { it.toFloatOrNull() }

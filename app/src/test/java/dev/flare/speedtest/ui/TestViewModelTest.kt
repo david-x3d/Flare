@@ -1,6 +1,7 @@
 package dev.flare.speedtest.ui
 
 import dev.flare.speedtest.domain.AppSettings
+import dev.flare.speedtest.domain.ColorTheme
 import dev.flare.speedtest.domain.HistoryRepository
 import dev.flare.speedtest.domain.Measurement
 import dev.flare.speedtest.domain.NetworkMonitor
@@ -14,7 +15,6 @@ import dev.flare.speedtest.domain.SpeedTestRecord
 import dev.flare.speedtest.domain.SpeedUnit
 import dev.flare.speedtest.domain.TestPhase
 import dev.flare.speedtest.domain.TestPlan
-import dev.flare.speedtest.domain.TestSize
 import dev.flare.speedtest.domain.ThemeMode
 import dev.flare.speedtest.ui.test.TestViewModel
 import kotlinx.coroutines.Dispatchers
@@ -64,18 +64,18 @@ class TestViewModelTest {
         val state = MutableStateFlow(initial)
         override val settings: Flow<AppSettings> = state
         override suspend fun setUnit(unit: SpeedUnit) = state.update { it.copy(unit = unit) }
-        override suspend fun setTestSize(size: TestSize) = state.update { it.copy(testSize = size) }
+        override suspend fun setSaveMobileData(enabled: Boolean) = state.update { it.copy(saveMobileData = enabled) }
         override suspend fun setThemeMode(mode: ThemeMode) = state.update { it.copy(themeMode = mode) }
         override suspend fun setKeepScreenOn(enabled: Boolean) = Unit
         override suspend fun setSaveHistory(enabled: Boolean) = Unit
-        override suspend fun setDefaultMode(mode: dev.flare.speedtest.domain.TestMode) = Unit
         override suspend fun setHaptics(enabled: Boolean) = Unit
-        override suspend fun setDynamicColor(enabled: Boolean) = state.update { it.copy(dynamicColor = enabled) }
+        override suspend fun setColorTheme(theme: ColorTheme) = state.update { it.copy(colorTheme = theme) }
         private fun MutableStateFlow<AppSettings>.update(f: (AppSettings) -> AppSettings) { value = f(value) }
     }
 
-    private class FakeNetwork(var type: NetworkType) : NetworkMonitor {
-        override val networkType: Flow<NetworkType> = flow { emit(type) }
+    private class FakeNetwork(initial: NetworkType) : NetworkMonitor {
+        override val networkType = MutableStateFlow(initial)
+        var type by networkType::value
         override fun currentType() = type
     }
 
@@ -87,18 +87,36 @@ class TestViewModelTest {
     ) = TestViewModel(engine, history, settings, network, clock = { 42L })
 
     @Test
-    fun `default quick mode reaches engine and explicit full selection overrides it`() = runTest(dispatcher) {
-        var plan: TestPlan? = null
-        val settings = FakeSettings(AppSettings(defaultMode = dev.flare.speedtest.domain.TestMode.QUICK))
-        val vm = viewModel({ p -> plan = p; flow { emit(SpeedTestEvent.Finished(measurement)) } }, settings = settings)
+    fun `mobile data uses the data saver unless it is switched off`() = runTest(dispatcher) {
+        val plans = mutableListOf<TestPlan>()
+        val settings = FakeSettings()
+        val vm = viewModel(
+            { p -> plans += p; flow { emit(SpeedTestEvent.Finished(measurement)) } },
+            network = FakeNetwork(NetworkType.CELLULAR), settings = settings,
+        )
         val job = launchCollect(vm)
         vm.start()
         advanceUntilIdle()
-        assertEquals(TestPlan.forMode(dev.flare.speedtest.domain.TestMode.QUICK, TestSize.NORMAL), plan)
-        vm.selectMode(dev.flare.speedtest.domain.TestMode.FULL)
+        assertEquals(TestPlan.DataSaver, vm.uiState.value.plan)
+        settings.setSaveMobileData(false)
         vm.start()
         advanceUntilIdle()
-        assertEquals(TestPlan.full(), plan)
+        assertEquals(TestPlan.Standard, vm.uiState.value.plan)
+        assertEquals(listOf(TestPlan.DataSaver, TestPlan.Standard), plans)
+        job.cancel()
+    }
+
+    @Test
+    fun `reset returns to the start screen only after the run`() = runTest(dispatcher) {
+        val vm = viewModel({ flow { emit(SpeedTestEvent.Finished(measurement)) } })
+        val job = launchCollect(vm)
+        vm.start()
+        advanceUntilIdle()
+        assertEquals(measurement, vm.uiState.value.result)
+        vm.reset()
+        advanceUntilIdle()
+        assertEquals(TestPhase.IDLE, vm.uiState.value.phase)
+        assertNull(vm.uiState.value.result)
         job.cancel()
     }
 
@@ -185,6 +203,29 @@ class TestViewModelTest {
     }
 
     @Test
+    fun `moving to another network stops the test instead of using up mobile data`() = runTest(dispatcher) {
+        val network = FakeNetwork(NetworkType.WIFI)
+        val history = FakeHistory()
+        var cancelled = false
+        val vm = viewModel(
+            { flow { emit(SpeedTestEvent.PhaseStarted(TestPhase.DOWNLOAD)); try { awaitCancellation() } finally { cancelled = true } } },
+            history, network,
+        )
+        val job = launchCollect(vm)
+        vm.start()
+        runCurrent()
+        network.type = NetworkType.OFFLINE // a short gap alone is no reason to stop
+        runCurrent()
+        assertTrue(vm.uiState.value.isRunning)
+        network.type = NetworkType.CELLULAR
+        advanceUntilIdle()
+        assertTrue(cancelled)
+        assertEquals(SpeedTestError.NetworkChanged, vm.uiState.value.error)
+        assertTrue(history.saved.isEmpty())
+        job.cancel()
+    }
+
+    @Test
     fun `stop cancels the running engine and resets the state`() = runTest(dispatcher) {
         var cancelled = false
         val engine = SpeedTestEngine {
@@ -210,15 +251,14 @@ class TestViewModelTest {
     }
 
     @Test
-    fun `settings feed the state and the test plan size`() = runTest(dispatcher) {
-        var plan: TestPlan? = null
-        val settings = FakeSettings(AppSettings(unit = SpeedUnit.MBYTE_PER_SECOND, testSize = TestSize.LARGE))
-        val vm = viewModel({ p -> plan = p; flow { emit(SpeedTestEvent.Finished(measurement)) } }, settings = settings)
+    fun `settings feed the state`() = runTest(dispatcher) {
+        val settings = FakeSettings(AppSettings(unit = SpeedUnit.MBYTE_PER_SECOND, haptics = false))
+        val vm = viewModel({ emptyFlow() }, settings = settings)
         val job = launchCollect(vm)
-        vm.start()
         advanceUntilIdle()
         assertEquals(SpeedUnit.MBYTE_PER_SECOND, vm.uiState.value.unit)
-        assertEquals(TestPlan.forMode(dev.flare.speedtest.domain.TestMode.QUICK, TestSize.LARGE), plan)
+        assertEquals(false, vm.uiState.value.haptics)
+        assertEquals(TestPlan.Standard, vm.uiState.value.plan)
         job.cancel()
     }
 

@@ -45,7 +45,15 @@ internal suspend fun <T> OkHttpClient.executeCancellable(
         }
         try {
             val startNanos = System.nanoTime()
-            call.execute().use { block(it, startNanos) }
+            call.execute().use { response ->
+                try {
+                    block(response, startNanos)
+                } catch (t: Throwable) {
+                    // Otherwise close() would keep reading for a while to save the connection.
+                    call.cancel()
+                    throw t
+                }
+            }
         } catch (e: IOException) {
             ensureActive()
             throw e

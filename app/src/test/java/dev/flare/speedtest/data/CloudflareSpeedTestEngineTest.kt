@@ -6,9 +6,9 @@ import dev.flare.speedtest.domain.SpeedTestEvent
 import dev.flare.speedtest.domain.SpeedTestException
 import dev.flare.speedtest.domain.TestPhase
 import dev.flare.speedtest.domain.TestPlan
-import dev.flare.speedtest.domain.TransferStep
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -31,18 +31,23 @@ import org.junit.Test
 class CloudflareSpeedTestEngineTest {
 
     private lateinit var server: MockWebServer
-    private val uploadedBytes = AtomicInteger()
+    private val uploadedBytes = AtomicLong()
     private val downloadRequests = AtomicInteger()
 
-    /** Small plan so the suite stays fast; the logic under test is identical to the real plan. */
+    /** Short phases keep the suite fast; the logic under test is identical to the real plan. */
     private val plan = TestPlan(
         latencySamples = 5,
-        downloadSteps = listOf(TransferStep(50_000, 1), TransferStep(500_000, 2)),
-        uploadSteps = listOf(TransferStep(50_000, 1), TransferStep(500_000, 2)),
+        latencyBudgetMillis = 3_000,
         downloadConnections = 3,
         uploadConnections = 2,
-        phaseBudgetMillis = 10_000,
-        minRoundMillis = 0,
+        boostConnections = 2,
+        downloadChunkBytes = 500_000,
+        uploadChunkBytes = 500_000,
+        warmUpMillis = 100,
+        minPhaseMillis = 300,
+        maxPhaseMillis = 700,
+        maxDownloadBytes = 1_000_000_000,
+        maxUploadBytes = 1_000_000_000,
     )
 
     @Before
@@ -59,7 +64,7 @@ class CloudflareSpeedTestEngineTest {
                     }
 
                     path == "/__up" && request.method == "POST" -> {
-                        uploadedBytes.addAndGet(request.bodySize.toInt())
+                        uploadedBytes.addAndGet(request.bodySize)
                         MockResponse.Builder().code(200).build()
                     }
 
@@ -76,25 +81,6 @@ class CloudflareSpeedTestEngineTest {
     }
 
     private fun engine() = CloudflareSpeedTestEngine(baseUrl = server.url("/").toString())
-
-    @Test
-    fun `detailed run preserves mixed direction order and captures transfer metadata`() = runBlocking {
-        val steps = listOf(
-            dev.flare.speedtest.domain.DetailedStep(TestPhase.DOWNLOAD, 50_000, 2),
-            dev.flare.speedtest.domain.DetailedStep(TestPhase.UPLOAD, 100_000, 1),
-            dev.flare.speedtest.domain.DetailedStep(TestPhase.DOWNLOAD, 75_000, 1),
-        )
-        val events = withTimeout(30_000) { engine().run(plan.copy(detailedSteps = steps)).toList() }
-        val samples = events.filterIsInstance<SpeedTestEvent.SampleCompleted>().map { it.sample }
-        assertEquals(listOf(0, 0, 1, 2), samples.map { it.stepIndex })
-        assertEquals(listOf(1, 2, 1, 1), samples.map { it.round })
-        assertEquals(listOf(50_000L, 50_000L, 100_000L, 75_000L), samples.map { it.bytes })
-        assertTrue(samples.all { it.status == "completed" && it.mbps!! > 0 && it.durationMs!! > 0 })
-        assertEquals(50_000L, samples.first().responseBytes)
-        assertTrue(samples.first().latencyMs!! > 0)
-        assertEquals(samples, (events.last() as SpeedTestEvent.Finished).measurement.samples)
-        assertEquals(100_000, uploadedBytes.get())
-    }
 
     @Test
     fun `full run emits phases in order and a finished measurement`() = runBlocking {
@@ -115,29 +101,89 @@ class CloudflareSpeedTestEngineTest {
     }
 
     @Test
-    fun `latency probes use zero byte downloads and send a warm-up first`() = runBlocking {
+    fun `latency is measured with a warm-up and zero byte downloads before any payload`() = runBlocking {
         withTimeout(30_000) { engine().run(plan).toList() }
-        val first = server.takeRequest(1, TimeUnit.SECONDS)!!
-        assertEquals("0", first.url.queryParameter("bytes"))
-        // warm-up + latency samples all precede the first real payload
-        val probes = (1 until plan.latencySamples + 1).map { server.takeRequest(1, TimeUnit.SECONDS)!!.url.queryParameter("bytes") }
-        assertTrue(probes.all { it == "0" })
+        val downloads = generateSequence { server.takeRequest(100, TimeUnit.MILLISECONDS) }
+            .filter { it.url.encodedPath == "/__down" } // the provider lookup runs alongside
+            .map { it.url.queryParameter("bytes") }
+            .toList()
+        assertEquals(List(plan.latencySamples + 1) { "0" }, downloads.take(plan.latencySamples + 1))
+        assertTrue(downloads.any { it == plan.downloadChunkBytes.toString() })
     }
 
     @Test
-    fun `upload actually sends the planned number of bytes`() = runBlocking {
-        withTimeout(30_000) { engine().run(plan).toList() }
-        val expected = plan.uploadConnections * plan.uploadSteps.sumOf { it.bytes * it.rounds }
-        assertEquals(expected, uploadedBytes.get().toLong())
+    fun `upload sends whole chunks and reports the data used`() = runBlocking {
+        val finished = withTimeout(30_000) { engine().run(plan).toList() }.last() as SpeedTestEvent.Finished
+        assertTrue(uploadedBytes.get() >= plan.uploadChunkBytes)
+        assertTrue(finished.measurement.dataBytes > plan.downloadChunkBytes + plan.uploadChunkBytes)
     }
 
     @Test
-    fun `live throughput is reported while transferring`() = runBlocking {
-        val slowPlan = plan.copy(downloadSteps = listOf(TransferStep(2_000_000, 2)), uploadSteps = listOf(TransferStep(50_000, 1)))
-        val events = withTimeout(30_000) { engine().run(slowPlan).toList() }
+    fun `live throughput is reported and kept as a curve`() = runBlocking {
+        val events = withTimeout(30_000) { engine().run(plan).toList() }
         val live = events.filterIsInstance<SpeedTestEvent.Throughput>().filter { it.phase == TestPhase.DOWNLOAD }
-        assertTrue(live.isNotEmpty())
+        assertTrue(live.size > 2)
         assertEquals(1f, live.last().progress, 0f)
+        assertEquals(live.map { it.progress }.sorted(), live.map { it.progress })
+        val measurement = (events.last() as SpeedTestEvent.Finished).measurement
+        assertTrue(measurement.downloadSeries.isNotEmpty())
+        assertTrue(measurement.uploadSeries.isNotEmpty())
+    }
+
+    @Test
+    fun `the data limit ends a phase early`() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val bytes = request.url.queryParameter("bytes")?.toInt() ?: return MockResponse.Builder().code(200).build()
+                val builder = MockResponse.Builder().body(Buffer().write(ByteArray(bytes)))
+                if (bytes > 0) builder.throttleBody(50_000, 100, TimeUnit.MILLISECONDS)
+                return builder.build()
+            }
+        }
+        val limited = plan.copy(downloadConnections = 1, maxPhaseMillis = 20_000, minPhaseMillis = 20_000, maxDownloadBytes = 300_000, maxUploadBytes = 300_000)
+        val finished = withTimeout(15_000) { engine().run(limited).toList() }.last() as SpeedTestEvent.Finished
+        assertTrue(finished.measurement.downloadMbps in 1.0..10.0)
+    }
+
+    @Test
+    fun `a fast link does not run past the data limit`() = runBlocking {
+        val limited = plan.copy(downloadConnections = 6, uploadConnections = 6, maxDownloadBytes = 3_000_000, maxUploadBytes = 3_000_000)
+        val finished = withTimeout(15_000) { engine().run(limited).toList() }.last() as SpeedTestEvent.Finished
+        // Every connection may finish the block it is working on, nothing more.
+        assertTrue("${finished.measurement.dataBytes}", finished.measurement.dataBytes in 6_000_000..7_000_000)
+        assertTrue(finished.measurement.downloadMbps > 0 && finished.measurement.uploadMbps > 0)
+    }
+
+    @Test
+    fun `being throttled before any data arrives is reported as such`() = runBlocking {
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse =
+                MockResponse.Builder().code(if (request.url.queryParameter("bytes") == "0") 200 else 429).build()
+        }
+        assertEquals(SpeedTestError.RateLimited, collectError())
+    }
+
+    @Test
+    fun `being throttled halfway keeps the measurement`() = runBlocking {
+        val payloads = AtomicInteger()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val bytes = request.url.queryParameter("bytes")?.toInt() ?: return MockResponse.Builder().code(200).build()
+                if (bytes > 0 && payloads.getAndIncrement() >= 6) return MockResponse.Builder().code(429).build()
+                val builder = MockResponse.Builder().body(Buffer().write(ByteArray(bytes)))
+                if (bytes > 0) builder.throttleBody(100_000, 50, TimeUnit.MILLISECONDS)
+                return builder.build()
+            }
+        }
+        val finished = withTimeout(30_000) { engine().run(plan).toList() }.last() as SpeedTestEvent.Finished
+        assertTrue(finished.measurement.downloadMbps > 0.0)
+    }
+
+    @Test
+    fun `server processing time is not part of the ping`() {
+        assertEquals(12.0, CloudflareSpeedTestEngine.networkMillis(20.0, "cfRequestDuration;dur=8.0"), 1e-9)
+        assertEquals(20.0, CloudflareSpeedTestEngine.networkMillis(20.0, "cfRequestDuration;dur=25"), 1e-9)
+        assertEquals(20.0, CloudflareSpeedTestEngine.networkMillis(20.0, null), 1e-9)
     }
 
     @Test
@@ -163,7 +209,7 @@ class CloudflareSpeedTestEngineTest {
     }
 
     @Test
-    fun `a connection dropped mid-transfer skips the round instead of failing the test`() = runBlocking {
+    fun `a connection dropped mid-transfer is replaced instead of failing the test`() = runBlocking {
         val dropped = AtomicInteger()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -227,7 +273,7 @@ class CloudflareSpeedTestEngineTest {
                     .build()
             }
         }
-        val slow = plan.copy(downloadSteps = listOf(TransferStep(2_000_000, 1)), phaseBudgetMillis = 60_000)
+        val slow = plan.copy(downloadChunkBytes = 2_000_000, minPhaseMillis = 60_000, maxPhaseMillis = 60_000)
         val job = async(Dispatchers.Default) { engine().run(slow).toList() }
         delay(1_500)
         val started = System.nanoTime()
@@ -238,7 +284,7 @@ class CloudflareSpeedTestEngineTest {
     }
 
     @Test
-    fun `phase budget ends a slow transfer with a result instead of hanging`() = runBlocking {
+    fun `time limit ends a slow transfer with a result instead of hanging`() = runBlocking {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val bytes = request.url.queryParameter("bytes")?.toInt() ?: 0
@@ -247,11 +293,7 @@ class CloudflareSpeedTestEngineTest {
                 return builder.build()
             }
         }
-        val tight = plan.copy(
-            downloadSteps = listOf(TransferStep(3_000_000, 1)),
-            uploadSteps = listOf(TransferStep(10_000, 1)),
-            phaseBudgetMillis = 1_500,
-        )
+        val tight = plan.copy(downloadChunkBytes = 3_000_000, maxPhaseMillis = 1_500)
         val events = withTimeout(30_000) { engine().run(tight).toList() }
         val download = events.filterIsInstance<SpeedTestEvent.PhaseResult>().first { it.phase == TestPhase.DOWNLOAD }
         assertTrue(download.mbps > 0.0)

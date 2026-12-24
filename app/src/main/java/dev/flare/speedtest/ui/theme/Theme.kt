@@ -1,25 +1,28 @@
 package dev.flare.speedtest.ui.theme
 
 import android.os.Build
+import androidx.annotation.RequiresApi
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.ColorScheme
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MotionScheme
-import androidx.compose.material3.Typography
-import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.sp
+import dev.flare.speedtest.domain.ColorTheme
 import dev.flare.speedtest.domain.ThemeMode
 
 @Composable
@@ -29,83 +32,73 @@ fun ThemeMode.isDark(): Boolean = when (this) {
     ThemeMode.DARK -> true
 }
 
-val dynamicColorSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+val wallpaperColorsSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
-/** Colours with a meaning beyond Material roles: one per metric plus a traffic light. */
+/** Two colours that fill a whole screen: what lies behind and what is drawn on it. */
 @Immutable
-data class FlarePalette(
-    val download: Color,
-    val upload: Color,
-    val latency: Color,
-    val good: Color,
-    val warn: Color,
-    val bad: Color,
-    val dark: Boolean,
-)
-
-private val LocalFlarePalette = staticCompositionLocalOf {
-    FlarePalette(Color.Unspecified, Color.Unspecified, Color.Unspecified, Color.Unspecified, Color.Unspecified, Color.Unspecified, false)
+data class Stage(val back: Color, val front: Color) {
+    /** A step from [back] towards [front], for shapes that should stay in the background. */
+    val shade: Color get() = lerp(back, front, 0.12f)
 }
+
+/** The colours of the full-screen parts of the app; ordinary pages use the Material scheme. */
+@Immutable
+data class FlarePalette(val swatch: Swatch, val dark: Boolean) {
+    val download get() = swatch.download
+    val upload get() = swatch.upload
+    val ping get() = swatch.ping
+
+    /** Light mode writes ink on colour, dark mode lets the colour glow on its own darkened ink. */
+    fun stage(paint: Paint): Stage =
+        if (dark) Stage(lerp(paint.ink, Color.Black, 0.35f), paint.fill) else Stage(paint.fill, paint.ink)
+
+    /** A readable tone of [paint] for small icons on ordinary surfaces. */
+    fun accent(paint: Paint): Color = if (dark) paint.fill else paint.ink
+}
+
+private val LocalFlarePalette = staticCompositionLocalOf<FlarePalette> { error("FlareTheme is missing") }
 
 object Flare {
     val palette: FlarePalette
         @Composable @ReadOnlyComposable get() = LocalFlarePalette.current
 }
 
-/** Tabular figures keep live numbers from jittering sideways while they change. */
-val NumberStyle = TextStyle(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum", letterSpacing = (-0.5).sp)
-
-private fun flareTypography(): Typography {
-    val base = Typography()
-    return base.copy(
-        displayLarge = base.displayLarge.copy(fontWeight = FontWeight.Bold, letterSpacing = (-1).sp),
-        displayMedium = base.displayMedium.copy(fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp),
-        headlineLarge = base.headlineLarge.copy(fontWeight = FontWeight.Bold),
-        headlineMedium = base.headlineMedium.copy(fontWeight = FontWeight.Bold),
-        headlineSmall = base.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
-        titleLarge = base.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-        titleMedium = base.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-        labelLarge = base.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-    )
+@RequiresApi(Build.VERSION_CODES.S)
+@Composable
+private fun wallpaperSwatch(): Swatch {
+    val context = LocalContext.current
+    return remember(context, LocalConfiguration.current) { dynamicLightColorScheme(context).toSwatch() }
 }
+
+/** The expressive motion scheme with softer springs, so everything that moves visibly bounces. */
+private object BouncyMotion : MotionScheme by MotionScheme.expressive() {
+    override fun <T> defaultSpatialSpec(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.55f, stiffness = 380f)
+    override fun <T> fastSpatialSpec(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.45f, stiffness = 700f)
+    override fun <T> slowSpatialSpec(): FiniteAnimationSpec<T> = spring(dampingRatio = 0.6f, stiffness = 200f)
+}
+
+/** The colours of a scheme on this device; wallpaper colours fall back to the default before Android 12. */
+@Composable
+fun ColorTheme.resolve(): Swatch = swatch
+    ?: if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) wallpaperSwatch() else checkNotNull(ColorTheme.LIME.swatch)
 
 @Composable
 fun FlareTheme(
     themeMode: ThemeMode = ThemeMode.SYSTEM,
-    dynamicColor: Boolean = false,
+    colorTheme: ColorTheme = ColorTheme.LIME,
     content: @Composable () -> Unit,
 ) {
     val dark = themeMode.isDark()
-    val context = LocalContext.current
-    val dynamic = dynamicColor && dynamicColorSupported
-    val colorScheme: ColorScheme = when {
-        dynamic -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        dark -> FlareDarkColors
-        else -> FlareLightColors
-    }
-    val palette = FlarePalette(
-        download = colorScheme.primary,
-        upload = colorScheme.tertiary,
-        latency = colorScheme.secondary,
-        good = if (dark) Color(0xFF3DDC97) else Color(0xFF0B8A5E),
-        warn = if (dark) Color(0xFFFFC145) else Color(0xFFB26A00),
-        bad = colorScheme.error,
-        dark = dark,
-    )
+    val swatch = colorTheme.resolve()
+    val palette = remember(swatch, dark) { FlarePalette(swatch, dark) }
     CompositionLocalProvider(LocalFlarePalette provides palette) {
         MaterialExpressiveTheme(
-            colorScheme = colorScheme,
-            motionScheme = MotionScheme.expressive(),
-            typography = flareTypography(),
-            content = {
-                // Supplies the default content color; bare Text would otherwise render black.
-                androidx.compose.material3.Surface(
-                    modifier = androidx.compose.ui.Modifier.fillMaxSize(),
-                    color = colorScheme.background,
-                    contentColor = colorScheme.onBackground,
-                    content = content,
-                )
-            },
-        )
+            colorScheme = remember(palette) { if (dark) swatch.darkScheme() else swatch.lightScheme() },
+            motionScheme = BouncyMotion,
+            typography = remember { flareTypography() },
+        ) {
+            // Supplies the default content color; bare Text would otherwise render black.
+            Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface, content = content)
+        }
     }
 }

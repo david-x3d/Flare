@@ -30,9 +30,11 @@ class HistoryMigrationTest {
             val old = database.testResultDao().observeRecent(10).first().single().toRecord()
             assertEquals(100.0, old.measurement.downloadMbps, 0.0)
             assertTrue(old.measurement.samples.isEmpty())
+            assertTrue(old.measurement.downloadSeries.isEmpty())
             val sample = TransferSample(0, 1, TestPhase.DOWNLOAD, 100_000, 99,
                 mbps = 30.0, durationMs = 50.0, responseBytes = 100_000, loadedLatencies = listOf(12.0, 15.0))
-            val measurement = Measurement(12.0, 1.0, 30.0, 20.0, listOf(sample))
+            val measurement = Measurement(12.0, 1.0, 30.0, 20.0, listOf(sample),
+                downloadSeries = listOf(10f, 32.5f), uploadSeries = listOf(20f))
             database.testResultDao().insert(newEntity(NetworkType.WIFI, measurement, 99))
             val saved = database.testResultDao().observeRecent(10).first().first().toRecord()
             assertEquals(measurement, saved.measurement)

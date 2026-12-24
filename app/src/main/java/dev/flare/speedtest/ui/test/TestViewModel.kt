@@ -15,13 +15,11 @@ import dev.flare.speedtest.domain.SpeedTestEvent
 import dev.flare.speedtest.domain.SpeedTestException
 import dev.flare.speedtest.domain.SpeedUnit
 import dev.flare.speedtest.domain.Statistics
-import dev.flare.speedtest.domain.TestMode
 import dev.flare.speedtest.domain.TestPhase
 import dev.flare.speedtest.domain.TestPlan
-import dev.flare.speedtest.domain.TestSize
-import dev.flare.speedtest.domain.TransferSample
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -37,9 +35,6 @@ data class TestUiState(
     val progress: Float = 0f,
     val liveMbps: Double = 0.0,
     val livePingMs: Double? = null,
-    val samples: List<TransferSample> = emptyList(),
-    val stepIndex: Int = -1,
-    val stepRound: Int = 0,
     val pingMs: Double? = null,
     val jitterMs: Double? = null,
     val downloadMbps: Double? = null,
@@ -54,15 +49,14 @@ data class TestUiState(
     val result: Measurement? = null,
     val networkType: NetworkType = NetworkType.OTHER,
     val unit: SpeedUnit = SpeedUnit.MBIT_PER_SECOND,
-    val testSize: TestSize = TestSize.NORMAL,
+    /** What the next test on the current network would do, for the time and data hint. */
+    val plan: TestPlan = TestPlan.Standard,
     val keepScreenOn: Boolean = true,
     val haptics: Boolean = true,
-    val mode: TestMode = TestMode.QUICK,
     val error: SpeedTestError? = null,
 ) {
     val isRunning: Boolean
         get() = phase == TestPhase.PING || phase == TestPhase.DOWNLOAD || phase == TestPhase.UPLOAD
-    val hasResults: Boolean get() = pingMs != null
 }
 
 /** The part of the state that belongs to one run; settings and network are merged in on top. */
@@ -71,9 +65,6 @@ private data class RunState(
     val progress: Float = 0f,
     val liveMbps: Double = 0.0,
     val livePingMs: Double? = null,
-    val samples: List<TransferSample> = emptyList(),
-    val stepIndex: Int = -1,
-    val stepRound: Int = 0,
     val pingMs: Double? = null,
     val jitterMs: Double? = null,
     val downloadMbps: Double? = null,
@@ -97,30 +88,32 @@ class TestViewModel(
 
     private val run = MutableStateFlow(RunState())
     private var job: Job? = null
-    private val selectedMode = MutableStateFlow<TestMode?>(null)
 
-    fun selectMode(mode: TestMode) {
-        if (!uiState.value.isRunning) selectedMode.value = mode
-    }
-
-    val uiState: StateFlow<TestUiState> = combine(run, settings.settings, network.networkType, selectedMode) { run, settings, net, mode ->
-        run.toUiState(settings, net).copy(mode = mode ?: settings.defaultMode)
+    val uiState: StateFlow<TestUiState> = combine(run, settings.settings, network.networkType) { run, settings, net ->
+        run.toUiState(settings, net)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), TestUiState())
 
     fun start() {
         if (job?.isActive == true) return
         job = viewModelScope.launch {
-            if (network.currentType() == NetworkType.OFFLINE) {
+            val networkType = network.currentType()
+            if (networkType == NetworkType.OFFLINE) {
                 run.value = RunState(error = SpeedTestError.Offline)
                 return@launch
             }
-            val preferences = settings.settings.first()
-            val mode = selectedMode.value ?: preferences.defaultMode
-            selectedMode.value = mode
-            val plan = TestPlan.forMode(mode, preferences.testSize)
+            val plan = TestPlan.forNetwork(networkType, settings.settings.first().saveMobileData)
             run.value = RunState(phase = TestPhase.PING)
             try {
-                engine.run(plan).collect(::onEvent)
+                coroutineScope {
+                    // Moving from Wi-Fi to mobile data halfway must not burn the Wi-Fi data budget there.
+                    val watcher = launch {
+                        network.networkType.collect {
+                            if (it != networkType && it != NetworkType.OFFLINE) throw SpeedTestException(SpeedTestError.NetworkChanged)
+                        }
+                    }
+                    engine.run(plan).collect { onEvent(it, networkType) }
+                    watcher.cancel()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: SpeedTestException) {
@@ -145,17 +138,12 @@ class TestViewModel(
 
     fun dismissError() = run.update { it.copy(error = null) }
 
-    private suspend fun onEvent(event: SpeedTestEvent) {
+    private suspend fun onEvent(event: SpeedTestEvent, networkType: NetworkType) {
         when (event) {
-            is SpeedTestEvent.StepStarted -> run.update { it.copy(stepIndex = event.index, stepRound = event.round) }
-            is SpeedTestEvent.SampleCompleted -> run.update {
-                it.copy(samples = it.samples + event.sample, progress = 0.1f + 0.9f * event.completed / event.total)
-            }
-
             is SpeedTestEvent.PhaseStarted -> run.update {
                 it.copy(
                     phase = event.phase, liveMbps = 0.0,
-                    progress = it.progress.coerceAtLeast(if (it.stepIndex >= 0) it.progress else event.phase.start()),
+                    progress = it.progress.coerceAtLeast(event.phase.span(0f)),
                 )
             }
 
@@ -171,7 +159,7 @@ class TestViewModel(
                 val value = event.mbps.toFloat()
                 it.copy(
                     liveMbps = event.mbps,
-                    progress = (if (it.stepIndex >= 0) 0.1f + 0.9f * event.progress else event.phase.span(event.progress)).coerceAtLeast(it.progress),
+                    progress = event.phase.span(event.progress).coerceAtLeast(it.progress),
                     downloadSeries = if (event.phase == TestPhase.DOWNLOAD) it.downloadSeries.append(value) else it.downloadSeries,
                     uploadSeries = if (event.phase == TestPhase.UPLOAD) it.uploadSeries.append(value) else it.uploadSeries,
                 )
@@ -205,7 +193,7 @@ class TestViewModel(
                         info = m.info, result = m,
                     )
                 }
-                if (settings.settings.first().saveHistory) history.save(network.currentType(), m, clock())
+                if (settings.settings.first().saveHistory) history.save(networkType, m, clock())
             }
         }
     }
@@ -215,7 +203,6 @@ class TestViewModel(
         if (this is SpeedTestError.Unreachable && network.currentType() == NetworkType.OFFLINE) SpeedTestError.Offline else this
 
     private fun RunState.toUiState(settings: AppSettings, net: NetworkType) = TestUiState(
-        samples = samples, stepIndex = stepIndex, stepRound = stepRound,
         phase = phase, progress = progress, liveMbps = liveMbps, livePingMs = livePingMs,
         pingMs = pingMs, jitterMs = jitterMs, downloadMbps = downloadMbps, uploadMbps = uploadMbps,
         downloadSeries = downloadSeries, uploadSeries = uploadSeries,
@@ -223,7 +210,7 @@ class TestViewModel(
         loadedUpMs = result?.uploadLoadedMs ?: loadedUp.medianOrNull(),
         info = info, result = result,
         keepScreenOn = settings.keepScreenOn, haptics = settings.haptics, networkType = net,
-        unit = settings.unit, testSize = settings.testSize, error = error,
+        unit = settings.unit, plan = TestPlan.forNetwork(net, settings.saveMobileData), error = error,
     )
 
     private companion object {
@@ -232,20 +219,13 @@ class TestViewModel(
 
         fun List<Double>.medianOrNull() = if (isEmpty()) null else Statistics.median(this)
 
-        /** Keeps the sparkline bounded on long Full runs by halving its resolution when full. */
+        /** Keeps the chart bounded by halving its resolution when full. */
         fun List<Float>.append(value: Float): List<Float> {
             val next = this + value
             return if (next.size <= MAX_SERIES) next else next.filterIndexed { index, _ -> index % 2 == 0 }
         }
 
-        // The overall progress bar: ping is a short first slice, then download and upload.
-        fun TestPhase.start() = when (this) {
-            TestPhase.PING -> 0f
-            TestPhase.DOWNLOAD -> 0.1f
-            TestPhase.UPLOAD -> 0.55f
-            else -> 0f
-        }
-
+        /** The overall progress: ping is a short first slice, then download and upload. */
         fun TestPhase.span(fraction: Float): Float {
             val (from, to) = when (this) {
                 TestPhase.PING -> 0f to 0.1f
