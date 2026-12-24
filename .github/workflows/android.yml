@@ -129,6 +129,20 @@ jobs:
         run: python3 .github/scripts/emulator_check.py before/*.apk emulator/before
       - name: Use the app
         run: python3 .github/scripts/emulator_check.py apk/*.apk emulator/now
+      - name: Pictures for the log # TEMPORARY
+        if: always()
+        env:
+          HAS_KEY: ${{ secrets.FLARE_STORE_FILE != '' || secrets.FLARE_KEYSTORE != '' || secrets.FLARE_KEYSTORE_BASE64 != '' }}
+          HAS_PASSWORD: ${{ secrets.FLARE_STORE_PASSWORD != '' }}
+        run: |
+          echo "release key stored: $HAS_KEY, password stored: $HAS_PASSWORD"
+          for d in before now; do
+            for f in emulator/$d/*.png; do
+              n=$(basename "$f" .png)
+              case "$n" in 4_*|6_*|8_*|9_*) scale=1500:-1;; *) scale=360:-1;; esac
+              ffmpeg -y -loglevel error -i "$f" -vf "scale=$scale" -q:v 6 x.jpg && echo "PIC $d/$n $(base64 -w0 x.jpg)"
+            done
+          done
       - uses: actions/upload-artifact@v6
         if: always()
         with:
