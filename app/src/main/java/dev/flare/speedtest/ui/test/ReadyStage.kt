@@ -123,7 +123,7 @@ fun ReadyStage(state: TestUiState, onStart: () -> Unit, onHistory: () -> Unit, o
         val wide = maxWidth > maxHeight
         val screenWidth = maxWidth
         val shortest = minOf(maxWidth, maxHeight)
-        val title = (if (wide) maxHeight * 0.13f else minOf(maxWidth * 0.15f, maxHeight * 0.075f)).coerceIn(34.dp, 88.dp)
+        val title = (if (wide) maxHeight * 0.13f else minOf(maxWidth * 0.135f, maxHeight * 0.075f)).coerceIn(34.dp, 88.dp)
         val height = if (shortest < 480.dp && wide) ButtonDefaults.MediumContainerHeight else ButtonDefaults.LargeContainerHeight
         val density = LocalDensity.current
         var textHeight by remember { mutableStateOf(0.dp) }

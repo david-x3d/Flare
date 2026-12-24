@@ -54,7 +54,7 @@ The APK is written to `app/build/outputs/apk/debug/app-debug.apk`. Install it on
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The tests include pure unit tests, the engine against a local `MockWebServer`, ViewModel tests, a contrast check of every colour scheme and headless Compose renderings (Robolectric) that write screenshots to `app/build/screenshots`. `FLARE_LIVE_TEST=1 ./gradlew testDebugUnitTest --tests '*LiveSpeedTest'` runs one small test against the real servers.
+An emulator run in CI (`.github/scripts/emulator_check.py`) also starts the minified app, runs two tests and walks through every page. The tests include pure unit tests, the engine against a local `MockWebServer`, ViewModel tests, a contrast check of every colour scheme and headless Compose renderings (Robolectric) that write screenshots to `app/build/screenshots`. `FLARE_LIVE_TEST=1 ./gradlew testDebugUnitTest --tests '*LiveSpeedTest'` runs one small test against the real servers.
 
 [GitHub Actions](.github/workflows/android.yml) runs the tests and lint on every push and attaches a **preview APK** (`./gradlew assemblePreview`): the release build under its own id, so it installs next to the released app. It is signed with a debug key and not meant for distribution.
 
@@ -72,6 +72,8 @@ keyPassword=...
 ```
 
 Alternatively set the environment variables `FLARE_STORE_FILE`, `FLARE_STORE_PASSWORD`, `FLARE_KEY_ALIAS` and `FLARE_KEY_PASSWORD`. Then run `./gradlew assembleRelease` and verify with `apksigner verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk`.
+
+Pushing a tag like `v3.0.0` lets [GitHub Actions](.github/workflows/release.yml) build, sign and publish the release with the text of [`RELEASE_NOTES.md`](RELEASE_NOTES.md). It needs the repository secrets `FLARE_KEYSTORE_BASE64` (`base64 -w0 your-release.jks`), `FLARE_STORE_PASSWORD`, `FLARE_KEY_ALIAS` and `FLARE_KEY_PASSWORD`.
 
 Keep your keystore backed up: updates of an installed app must be signed with the same key.
 

@@ -1,0 +1,47 @@
+name: Release
+
+# Pushing a tag like v3.0.0 builds the signed APK and publishes it.
+# Needs the repository secrets FLARE_KEYSTORE_BASE64 (the keystore, base64-encoded),
+# FLARE_STORE_PASSWORD, FLARE_KEY_ALIAS and FLARE_KEY_PASSWORD.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v5
+      - name: Build the signed APK
+        env:
+          KEYSTORE: ${{ secrets.FLARE_KEYSTORE_BASE64 }}
+          FLARE_STORE_PASSWORD: ${{ secrets.FLARE_STORE_PASSWORD }}
+          FLARE_KEY_ALIAS: ${{ secrets.FLARE_KEY_ALIAS }}
+          FLARE_KEY_PASSWORD: ${{ secrets.FLARE_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE" ]; then echo "::error::The signing secrets are missing."; exit 1; fi
+          export FLARE_STORE_FILE="$RUNNER_TEMP/release.jks"
+          printf %s "$KEYSTORE" | base64 -d > "$FLARE_STORE_FILE"
+          ./gradlew testDebugUnitTest assembleRelease --no-configuration-cache
+          rm "$FLARE_STORE_FILE"
+      - name: Verify and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          apk="Flare-$version.apk"
+          cp app/build/outputs/apk/release/app-release.apk "$apk"
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$tools/apksigner" verify --print-certs "$apk"
+          "$tools/aapt2" dump badging "$apk" | grep "versionName='$version'"
+          sha256sum "$apk" > "$apk.sha256"
+          gh release create "$GITHUB_REF_NAME" "$apk" "$apk.sha256" --title "Flare $version" --notes-file RELEASE_NOTES.md --verify-tag
