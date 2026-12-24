@@ -146,6 +146,15 @@ class CloudflareSpeedTestEngineTest {
     }
 
     @Test
+    fun `a fast link does not run past the data limit`() = runBlocking {
+        val limited = plan.copy(downloadConnections = 6, uploadConnections = 6, maxDownloadBytes = 3_000_000, maxUploadBytes = 3_000_000)
+        val finished = withTimeout(15_000) { engine().run(limited).toList() }.last() as SpeedTestEvent.Finished
+        // Every connection may finish the block it is working on, nothing more.
+        assertTrue("${finished.measurement.dataBytes}", finished.measurement.dataBytes in 6_000_000..7_000_000)
+        assertTrue(finished.measurement.downloadMbps > 0 && finished.measurement.uploadMbps > 0)
+    }
+
+    @Test
     fun `being throttled before any data arrives is reported as such`() = runBlocking {
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =

@@ -169,6 +169,28 @@ class CloudflareSpeedTestEngine(
 
     // ---------------------------------------------------------------- transfers
 
+    private class DataLimitReached : IOException("data limit reached")
+
+    /**
+     * Counts the bytes of a phase over all connections. Every connection checks the limit with each
+     * block: at 1 Gbit/s a look every 100 ms would overshoot it by more than 10 MB.
+     */
+    private class ByteBudget(private val limit: Long) {
+        private val spent = AtomicLong()
+        private val spentAt = AtomicLong()
+
+        val bytes: Long get() = spent.get()
+
+        /** When the limit was reached, if it was. */
+        val spentAtNanos: Long? get() = spentAt.get().takeIf { it != 0L }
+
+        fun spend(bytes: Int) {
+            if (spent.addAndGet(bytes.toLong()) < limit) return
+            spentAt.compareAndSet(0L, System.nanoTime())
+            throw DataLimitReached()
+        }
+    }
+
     private class PhaseOutcome(val mbps: Double, val loadedMs: Double?, val bytes: Long, val series: List<Float>)
 
     /**
@@ -180,10 +202,10 @@ class CloudflareSpeedTestEngine(
         plan: TestPlan,
         connections: Int,
         maxBytes: Long,
-        transfer: suspend (AtomicLong) -> Unit,
+        transfer: suspend (ByteBudget) -> Unit,
     ): PhaseOutcome = coroutineScope {
         send(SpeedTestEvent.PhaseStarted(phase))
-        val counter = AtomicLong()
+        val counter = ByteBudget(maxBytes)
         val failures = AtomicInteger()
         val lastFailure = AtomicReference<Throwable>()
         val throttled = AtomicBoolean()
@@ -193,9 +215,11 @@ class CloudflareSpeedTestEngine(
                 while (isActive && !throttled.get()) {
                     try {
                         transfer(counter)
+                    } catch (_: DataLimitReached) {
+                        return@launch
                     } catch (e: SpeedTestException) {
                         // Being throttled halfway is fine, there is already something to report.
-                        if (e.error != SpeedTestError.RateLimited || counter.get() == 0L) throw e
+                        if (e.error != SpeedTestError.RateLimited || counter.bytes == 0L) throw e
                         throttled.set(true)
                     } catch (e: IOException) {
                         lastFailure.set(e)
@@ -233,8 +257,9 @@ class CloudflareSpeedTestEngine(
         try {
             while (true) {
                 delay(SAMPLE_INTERVAL_MILLIS)
-                val now = System.nanoTime()
-                val bytes = counter.get()
+                // At the limit the data stopped somewhere between two looks; that moment counts.
+                val now = counter.spentAtNanos ?: System.nanoTime()
+                val bytes = counter.bytes
                 if (bytes == 0L) {
                     // The clock starts with the first byte, connecting is not part of the measurement.
                     if (workers.all { it.isCompleted } || now - waitingSince > maxNanos) break
@@ -272,10 +297,10 @@ class CloudflareSpeedTestEngine(
         if (result <= 0.0) throw lastFailure.get() ?: SpeedTestException(SpeedTestError.Timeout)
         send(SpeedTestEvent.Throughput(phase, result, 1f))
         send(SpeedTestEvent.PhaseResult(phase, result))
-        PhaseOutcome(result, loaded.toList().takeIf { it.isNotEmpty() }?.let(Statistics::median), counter.get(), series.thinned())
+        PhaseOutcome(result, loaded.toList().takeIf { it.isNotEmpty() }?.let(Statistics::median), counter.bytes, series.thinned())
     }
 
-    private suspend fun downloadOne(bytes: Long, counter: AtomicLong) {
+    private suspend fun downloadOne(bytes: Long, counter: ByteBudget) {
         val url = downloadUrl(bytes)
         client.executeCancellable(request(url)) { response, _ ->
             checkSuccess(response)
@@ -286,7 +311,7 @@ class CloudflareSpeedTestEngine(
                 val read = source.read(buffer)
                 if (read == -1) break
                 total += read
-                counter.addAndGet(read.toLong())
+                counter.spend(read)
             }
             if (total != bytes) {
                 throw SpeedTestException(
@@ -297,7 +322,7 @@ class CloudflareSpeedTestEngine(
     }
 
     /** Posts [bytes] of random data and waits until the server has acknowledged the whole body. */
-    private suspend fun uploadOne(bytes: Long, counter: AtomicLong, payload: ByteArray) {
+    private suspend fun uploadOne(bytes: Long, counter: ByteBudget, payload: ByteArray) {
         val request = Request.Builder().url(uploadUrl()).header("User-Agent", USER_AGENT).post(RandomBody(bytes, payload, counter)).build()
         client.executeCancellable(request) { response, _ -> checkSuccess(response) }
     }
@@ -306,7 +331,7 @@ class CloudflareSpeedTestEngine(
     private class RandomBody(
         private val size: Long,
         private val payload: ByteArray,
-        private val counter: AtomicLong,
+        private val counter: ByteBudget,
     ) : RequestBody() {
         override fun contentType() = "text/plain".toMediaType()
         override fun contentLength() = size
@@ -318,7 +343,7 @@ class CloudflareSpeedTestEngine(
             while (remaining > 0) {
                 val chunk = minOf(remaining, (payload.size - offset).toLong(), UPLOAD_WRITE_BYTES.toLong()).toInt()
                 sink.write(payload, offset, chunk)
-                counter.addAndGet(chunk.toLong())
+                counter.spend(chunk)
                 remaining -= chunk
                 offset = (offset + chunk) % payload.size
             }

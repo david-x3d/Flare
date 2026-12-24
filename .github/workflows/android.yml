@@ -48,6 +48,7 @@ jobs:
           java-version: 21
       - uses: gradle/actions/setup-gradle@v5
       - name: Speed test against Cloudflare
+        shell: bash # with pipefail, so a failed test is not hidden by grep
         env:
           FLARE_LIVE_TEST: "1"
         run: ./gradlew testDebugUnitTest --tests '*LiveSpeedTest' -i | grep -E 'LIVE|LiveSpeedTest|BUILD|Exception|Error'
